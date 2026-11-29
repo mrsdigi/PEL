@@ -66,6 +66,7 @@ td input { width: 100%; min-width: 60px; padding: 2px 4px; }
 .list-pane .table-wrap { max-height: none; height: 100%; flex: 1; }
 .detail-pane { flex: 0 0 430px; width: 430px; overflow-y: auto; background: #fff; border: 1px solid #cfdae2; border-radius: 4px; padding: 12px; }
 .detail-pane.wide { flex-basis: 720px; width: 720px; }
+.detail-pane.medium { flex-basis: 560px; width: 560px; }
 .detail-pane.fill-detail { display: flex; flex-direction: column; overflow: hidden; }
 .detail-pane.fill-detail .detail-title { flex: 0 0 auto; }
 .detail-pane.fill-detail .toolbar { flex: 0 0 auto; margin: 0 0 6px; }

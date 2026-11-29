@@ -1,0 +1,770 @@
+import React, { useEffect, useMemo, useState } from 'react'
+import { api, csvUrl } from './api'
+
+type Row = Record<string, any>
+type Column = { key: string; title: string; width?: string; align?: 'right' | 'left'; format?: 'int' }
+
+const money = (v: any) => {
+  if (v === null || v === undefined || v === '') return ''
+  const n = typeof v === 'number' ? v : Number(v)
+  return Number.isFinite(n)
+    ? n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : String(v)
+}
+
+function DataTable({ rows, columns, onRowClick, empty, footer }: {
+  rows: Row[]; columns: Column[]; onRowClick?: (r: Row) => void; empty?: string; footer?: Row
+}) {
+  const [sort, setSort] = useState<{ key: string; asc: boolean } | null>(null)
+  const display = useMemo(() => {
+    if (!sort) return rows
+    return [...rows].sort((a, b) => {
+      const x = a[sort.key], y = b[sort.key]
+      if (x == null && y == null) return 0
+      if (x == null) return -1
+      if (y == null) return 1
+      const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y))
+      return sort.asc ? c : -c
+    })
+  }, [rows, sort])
+  if (!rows.length) return <div className="empty">{empty || 'No records.'}</div>
+  // Distribute columns proportionally to the available width so lists never
+  // overflow horizontally, regardless of the detail panel being open.
+  const weights = columns.map(c => {
+    const n = parseFloat(c.width || '')
+    return Number.isFinite(n) && n > 0 ? n : 100
+  })
+  const total = weights.reduce((a, b) => a + b, 0)
+  return (
+    <div className="table-wrap">
+      <table>
+        <colgroup>{columns.map((c, i) => (
+          <col key={c.key} style={{ width: `${(weights[i] / total * 100).toFixed(3)}%` }} />
+        ))}</colgroup>
+        <thead>
+          <tr>
+            {columns.map(c => (
+              <th key={c.key} style={{ textAlign: c.align || 'left' }}
+                  onClick={() => setSort(s => s?.key === c.key ? { key: c.key, asc: !s.asc } : { key: c.key, asc: true })}>
+                {c.title}{sort?.key === c.key ? (sort.asc ? ' ▲' : ' ▼') : ''}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {display.map((r, i) => (
+            <tr key={i} onClick={() => onRowClick?.(r)} className={onRowClick ? 'clickable' : ''}>
+              {columns.map(c => (
+                <td key={c.key} style={{ textAlign: c.align || 'left' }} title={String(r[c.key] ?? '')}>
+                  {c.format === 'int' ? String(Math.trunc(Number(r[c.key]) || 0))
+                    : c.align === 'right' ? money(r[c.key]) : (r[c.key] ?? '')}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+        {footer && <tfoot><tr>{columns.map(c => (
+          <td key={c.key} style={{ textAlign: c.align || 'left', fontWeight: 600 }}>
+            {c.format === 'int' ? String(Math.trunc(Number(footer[c.key]) || 0))
+              : c.align === 'right' ? money(footer[c.key]) : (footer[c.key] ?? '')}
+          </td>
+        ))}</tr></tfoot>}
+      </table>
+    </div>
+  )
+}
+
+function Field({ label, value, onChange, type = 'text', disabled }: {
+  label: string; value: any; onChange?: (v: string) => void; type?: string; disabled?: boolean
+}) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <input type={type} value={value ?? ''} disabled={disabled}
+        onChange={e => onChange?.(e.target.value)} />
+    </label>
+  )
+}
+
+function sixMonthsAgo(): string {
+  const d = new Date()
+  d.setDate(1)
+  d.setMonth(d.getMonth() - 6)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`
+}
+
+function Filters({ fields, onChange, initial }: { fields: { key: string; label: string; type?: string }[]; onChange: (f: Row) => void; initial?: Row }) {
+  const [values, setValues] = useState<Row>(initial || {})
+  return (
+    <div className="filters">
+      {fields.map(f => (
+        <label key={f.key} className="field">
+          <span>{f.label}</span>
+          <input type={f.type || 'text'} value={values[f.key] || ''} onChange={e => {
+            const next = { ...values, [f.key]: e.target.value }
+            setValues(next); onChange(next)
+          }} onKeyDown={e => { if (e.key === 'Enter') onChange(values) }} />
+        </label>
+      ))}
+    </div>
+  )
+}
+
+function Customers() {
+  const [rows, setRows] = useState<Row[]>([])
+  const [sel, setSel] = useState<Row | null>(null)
+  const [msg, setMsg] = useState('')
+  const load = (f: Row = {}) => api('/customers?' + new URLSearchParams(f)).then(setRows).catch(e => setMsg(String(e)))
+  useEffect(() => { load() }, [])
+  return <div className="page-full">
+    <h2>Customers</h2>
+    <div className="search-row">
+      <Filters fields={[{ key: 'code', label: 'Code' }, { key: 'name', label: 'Name' }, { key: 'phone', label: 'Phone' }]} onChange={load} />
+      <div className="toolbar"><button onClick={() => load()}>Find</button>
+        <a href={csvUrl('kind=customers')} target="_blank">CSV</a></div>
+    </div>
+    <div className="master-detail">
+      <div className="list-pane">
+        <DataTable rows={rows} columns={[
+          { key: 'cust', title: 'Code', width: '100px' }, { key: 'name', title: 'Name', width: '260px' },
+          { key: 'phone1', title: 'Phone', width: '150px' }, { key: 'fax', title: 'Fax', width: '150px' },
+          { key: 'contact1', title: 'Contact', width: '160px' }]} onRowClick={r => setSel({ ...r })} />
+      </div>
+      {sel && <div className="detail-pane">
+        <div className="detail-title"><h3>Customer: {sel.cust}</h3>
+          <button onClick={() => setSel(null)}>Close</button></div>
+        <div className="cust-form">
+          <Field label="Customer Code" value={sel.cust} disabled />
+          <Field label="Name" value={sel.name} disabled />
+          <Field label="Billing Address" value={sel.sold_addr1} disabled />
+          <Field label="" value={sel.sold_addr2} disabled />
+          <Field label="" value={sel.sold_addr3} disabled />
+          <Field label="Postal Code" value={sel.sold_pcode} disabled />
+          <Field label="Ship To Address" value={sel.ship_addr1} disabled />
+          <Field label="" value={sel.ship_addr2} disabled />
+          <Field label="" value={sel.ship_addr3} disabled />
+          <Field label="Postal Code" value={sel.ship_pcode} disabled />
+          <Field label="Contact 1" value={sel.contact1} disabled />
+          <Field label="Phone" value={sel.phone1} disabled />
+          <Field label="Fax" value={sel.fax} disabled />
+          <Field label="eMail Address" value={sel.email} disabled />
+          <Field label="Contact 2" value={sel.contact2} disabled />
+          <Field label="Phone" value={sel.phone2} disabled />
+          <Field label="Comment" value={sel.comment1} disabled />
+          <Field label="" value={sel.comment2} disabled />
+        </div>
+      </div>}
+    </div>
+    {msg && <div className="msg">{msg}</div>}
+  </div>
+}
+
+function Items() {
+  const [rows, setRows] = useState<Row[]>([])
+  const [sel, setSel] = useState<Row | null>(null)
+  const [msg, setMsg] = useState('')
+  const load = (f: Row = {}) => api('/items?' + new URLSearchParams(f)).then(setRows).catch(e => setMsg(String(e)))
+  useEffect(() => { load() }, [])
+  const mea = (l: any, w: any, h: any, wt: any) => `(${l} x ${w} x ${h})  Wt:${wt}`
+  return <div className="page-full">
+    <h2>Items</h2>
+    <div className="search-row">
+      <Filters fields={[{ key: 'code', label: 'Code' }, { key: 'name', label: 'Description' }]} onChange={load} />
+      <div className="toolbar"><button onClick={() => load()}>Find</button>
+        <a href={csvUrl('kind=items')} target="_blank">CSV</a></div>
+    </div>
+    <div className="master-detail">
+      <div className="list-pane">
+        <DataTable rows={rows} columns={[
+          { key: 'item', title: 'Code', width: '110px' }, { key: 'status', title: 'Status', width: '60px' },
+          { key: 'descrip', title: 'Description', width: '320px' },
+          { key: 'price', title: 'Price', width: '90px', align: 'right' }, { key: 'ohqty', title: 'On hand', width: '80px', align: 'right', format: 'int' },
+          { key: 'boqty', title: 'B/O', width: '70px', align: 'right', format: 'int' },
+          { key: 'etqty1', title: 'ETA Qty', width: '75px', align: 'right', format: 'int' },
+          { key: 'etarr1', title: 'ETA 1', width: '90px' }]}
+          onRowClick={r => setSel({ ...r })} />
+      </div>
+      {sel && <div className="detail-pane">
+        <div className="detail-title"><h3>Item: {sel.item}</h3>
+          <button onClick={() => setSel(null)}>Close</button></div>
+        <div className="cust-form">
+          <Field label="Item Code" value={sel.item} disabled />
+          <Field label="Status" value={sel.status} disabled />
+          <Field label="Product Line" value={sel.prodline} disabled />
+          <Field label="Description" value={sel.descrip} disabled />
+          <Field label="Bar Code" value={sel.barcode} disabled />
+          <Field label="" value={sel.barcode2} disabled />
+          <Field label="Catalog Page No." value={sel.catapage} disabled />
+          <Field label="Catagory" value={sel.catagory} disabled />
+          <Field label="Price" value={sel.price} disabled />
+          <Field label="Bulk Disc" value={sel.weight} disabled />
+          <Field label="On Hand Qty" value={sel.ohqty} disabled />
+          <Field label="Min Order Qty" value={sel.minqty} disabled />
+          <Field label="Back Order Qty" value={sel.boqty} disabled />
+          <Field label="Case Pack" value={sel.casepack} disabled />
+          <Field label="Display Qty" value={sel.dispqty} disabled />
+          <Field label="ETA 1" value={sel.etarr1} disabled />
+          <Field label="ETA 1 Qty" value={sel.etqty1} disabled />
+          <Field label="ETA 1 Date" value={sel.etadate} disabled />
+          <Field label="ETA 2" value={sel.etarr2} disabled />
+          <Field label="ETA 2 Qty" value={sel.etqty2} disabled />
+          <Field label="Carton Meas." value={mea(sel.gctnlen, sel.gctnwid, sel.gctnhgh, sel.gctnwt)} disabled />
+          <Field label="Inner Meas." value={mea(sel.innlen, sel.innwid, sel.innhgh, sel.innwt)} disabled />
+          <Field label="Item Meas." value={mea(sel.itemlen, sel.itemwid, sel.itemhgh, sel.itemwt)} disabled />
+          <Field label="Comment" value={sel.comment1} disabled />
+          <Field label="" value={sel.comment2} disabled />
+          <Field label="" value={sel.comment3} disabled />
+        </div>
+      </div>}
+    </div>
+    {msg && <div className="msg">{msg}</div>}
+  </div>
+}
+
+function OrderDetail({ no }: { no: string }) {
+  const [doc, setDoc] = useState<any>(null)
+  const [gstRate, setGstRate] = useState(0.05)
+  const [msg, setMsg] = useState('')
+  useEffect(() => {
+    Promise.all([api('/orders/' + encodeURIComponent(no)), api('/meta')])
+      .then(([d, m]: any[]) => { setDoc(d); setGstRate(m.gst_rate ?? 0.05) })
+      .catch(e => setMsg(String(e)))
+  }, [no])
+  if (!doc) return <div className="msg">{msg || 'Loading…'}</div>
+  const h = doc.header || {}
+  const lines = doc.lines || []
+  const r2 = (x: number) => Math.floor(x * 100 + 0.5) / 100
+  const subtotal = r2(lines.reduce((s: number, l: any) => s + l.ordqty * l.price, 0))
+  const gst = r2(subtotal * gstRate)
+  const total = r2(subtotal + gst)
+  return <>
+    <div className="cust-form">
+      <Field label="Order Ref No." value={h.refno} disabled />
+      <Field label="Order Date" value={h.refdate} disabled />
+      <Field label="Customer Code" value={h.cust} disabled />
+      <Field label="" value={h.cname} disabled />
+      <Field label="Cust Order No." value={h.cordno} disabled />
+      <Field label="Exp Shp Date" value={h.shpdate} disabled />
+      <Field label="Last Shp Date" value={h.lstdte} disabled />
+      <Field label="Payment Terms" value={h.cterm} disabled />
+      <Field label="F.O.B." value={h.cfob} disabled />
+      <Field label="Ship Via" value={h.cship} disabled />
+      <Field label="Remark" value={h.comment1} disabled />
+    </div>
+    <h4>Lines</h4>
+    <div className="table-wrap order-lines">
+      <table><colgroup><col style={{ width: '20%' }} /><col style={{ width: '9%' }} /><col style={{ width: '9%' }} /><col style={{ width: '9%' }} /><col style={{ width: '30%' }} /><col style={{ width: '11%' }} /><col style={{ width: '12%' }} /></colgroup>
+        <thead><tr><th>Item Code</th><th>Ord</th><th>Shp</th><th>B/O</th><th>Description</th><th>Price</th><th>Subtotal</th></tr></thead>
+        <tbody>{lines.map((l: any, i: number) => <tr key={i}>
+          <td title={l.item}>{l.item}</td>
+          <td style={{ textAlign: 'right' }}>{l.ordqty}</td>
+          <td style={{ textAlign: 'right' }}>{l.shipqty}</td>
+          <td style={{ textAlign: 'right' }}>{l.boqty}</td>
+          <td title={l.descrip}>{l.descrip}</td>
+          <td style={{ textAlign: 'right' }}>{money(l.price)}</td>
+          <td style={{ textAlign: 'right' }}>{money(l.ordqty * l.price)}</td>
+        </tr>)}</tbody></table>
+    </div>
+    <div className="toolbar order-totals">
+      <span>Items: <b>{lines.length}</b></span>
+      <span>Subtotal: <b>{money(subtotal)}</b></span>
+      <span>G.S.T. {(gstRate * 100).toFixed(0)}%: <b>{money(gst)}</b></span>
+      <span>Total: <b>{money(total)}</b></span>
+    </div>
+  </>
+}
+
+function Orders({ readOnly }: { readOnly: boolean }) {
+  const [rows, setRows] = useState<Row[]>([])
+  const [no, setNo] = useState<string | null>(null)
+  const load = (f: Row = {}) => api('/orders?' + new URLSearchParams(f)).then(setRows)
+  useEffect(() => { load() }, [])
+  return <div className="page-full">
+    <h2>Orders</h2>
+    <div className="search-row">
+      <Filters fields={[{ key: 'code', label: 'Order no' }, { key: 'customer', label: 'Customer' }, { key: 'name', label: 'Name' }, { key: 'cordno', label: 'Cust order no' }]} onChange={load} />
+      <div className="toolbar"><button onClick={() => load()}>Find</button>
+        <a href={csvUrl('kind=orders')} target="_blank">CSV</a></div>
+    </div>
+    <div className="master-detail">
+      <div className="list-pane">
+        <DataTable rows={rows} columns={[
+          { key: 'refno', title: 'Order No', width: '110px' }, { key: 'refdate', title: 'Date', width: '110px' },
+          { key: 'cust', title: 'Customer', width: '100px' }, { key: 'cname', title: 'Name', width: '280px' },
+          { key: 'cordno', title: 'Cust order no', width: '150px' }, { key: 'shpdate', title: 'Ship date' }]}
+          onRowClick={r => setNo(r.refno)} />
+      </div>
+      {no && <div className="detail-pane">
+        <div className="detail-title"><h3>Reference order {no}</h3>
+          <button onClick={() => setNo(null)}>Close</button></div>
+        <OrderDetail no={no} />
+      </div>}
+    </div>
+  </div>
+}
+
+function OrderItems() {
+  const [rows, setRows] = useState<Row[]>([])
+  const [no, setNo] = useState<string | null>(null)
+  const load = (f: Row = {}) => api('/order-items?' + new URLSearchParams(f)).then(setRows)
+  useEffect(() => { load() }, [])
+  return <div className="page-full">
+    <h2>Order items</h2>
+    <div className="search-row">
+      <Filters fields={[{ key: 'code', label: 'Order no' }, { key: 'customer', label: 'Customer code' }, { key: 'name', label: 'Customer name' }, { key: 'item', label: 'Item' }, { key: 'descrip', label: 'Item description' }]} onChange={load} />
+      <div className="toolbar"><button onClick={() => load()}>Find</button>
+        <a href={csvUrl('kind=order-items')} target="_blank">CSV</a></div>
+    </div>
+    <div className="master-detail">
+      <div className="list-pane">
+        <DataTable rows={rows} columns={[
+          { key: 'refno', title: 'Order', width: '110px' }, { key: 'refdate', title: 'Date', width: '110px' },
+          { key: 'cust', title: 'Customer', width: '90px' }, { key: 'cname', title: 'Name', width: '220px' },
+          { key: 'item', title: 'Item', width: '110px' }, { key: 'descrip', title: 'Description', width: '220px' },
+          { key: 'ordqty', title: 'Order', align: 'right', width: '70px', format: 'int' },
+          { key: 'shpqty', title: 'Shp', align: 'right', width: '70px', format: 'int' },
+          { key: 'boqty', title: 'BO', align: 'right', width: '60px', format: 'int' },
+          { key: 'price', title: 'Price', align: 'right', width: '80px' }]}
+          onRowClick={r => setNo(r.refno)} />
+      </div>
+      {no && <div className="detail-pane">
+        <div className="detail-title"><h3>Reference order {no}</h3>
+          <button onClick={() => setNo(null)}>Close</button></div>
+        <OrderDetail no={no} />
+      </div>}
+    </div>
+  </div>
+}
+
+function BackOrders() {
+  const [rows, setRows] = useState<Row[]>([])
+  const [no, setNo] = useState<string | null>(null)
+  const load = (f: Row = {}) => api('/back-orders?' + new URLSearchParams(f)).then(setRows)
+  useEffect(() => { load() }, [])
+  return <div className="page-full">
+    <h2>Back orders</h2>
+    <div className="search-row">
+      <Filters fields={[{ key: 'customer', label: 'Customer code' }, { key: 'name', label: 'Customer name' }, { key: 'item', label: 'Item' }, { key: 'descrip', label: 'Item description' }]} onChange={load} />
+      <div className="toolbar"><button onClick={() => load()}>Find</button>
+        <a href={csvUrl('kind=back-orders')} target="_blank">CSV</a></div>
+    </div>
+    <div className="master-detail">
+      <div className="list-pane">
+        <DataTable rows={rows} columns={[
+          { key: 'refno', title: 'Order', width: '110px' }, { key: 'refdate', title: 'Date', width: '110px' },
+          { key: 'status', title: 'St', width: '50px' }, { key: 'item', title: 'Item', width: '110px' },
+          { key: 'descrip', title: 'Description', width: '220px' },
+          { key: 'ordqty', title: 'Order', align: 'right', width: '70px', format: 'int' },
+          { key: 'boqty', title: 'BO', align: 'right', width: '60px', format: 'int' },
+          { key: 'stock', title: 'Stock', align: 'right', width: '70px', format: 'int' },
+          { key: 'eta', title: 'ETA', width: '90px' }, { key: 'cordno', title: 'Cust order no', width: '130px' }]}
+          onRowClick={r => setNo(r.refno)} />
+      </div>
+      {no && <div className="detail-pane">
+        <div className="detail-title"><h3>Reference order {no}</h3>
+          <button onClick={() => setNo(null)}>Close</button></div>
+        <OrderDetail no={no} />
+      </div>}
+    </div>
+  </div>
+}
+
+function SimpleList({ title, endpoint, kind, columns, fields }: {
+  title: string; endpoint: string; kind: string; columns: Column[]; fields: { key: string; label: string }[]
+}) {
+  const [rows, setRows] = useState<Row[]>([])
+  const load = (f: Row = {}) => api(endpoint + '?' + new URLSearchParams(f)).then(setRows)
+  useEffect(() => { load() }, [])
+  return <div><h2>{title}</h2>
+    <div className="search-row">
+      <Filters fields={fields} onChange={load} />
+      <div className="toolbar"><button onClick={() => load()}>Find</button><a href={csvUrl('kind=' + kind)} target="_blank">CSV</a></div>
+    </div>
+    <DataTable rows={rows} columns={columns} />
+  </div>
+}
+
+function Analysis() {
+  const [tab, setTab] = useState<'customers' | 'items'>('customers')
+  const [rows, setRows] = useState<Row[]>([])
+  const [filter, setFilter] = useState<Row>({})
+  const [mode, setMode] = useState<'all' | 'active' | 'inactive'>('active')
+  useEffect(() => {
+    api('/analysis/' + tab + (tab === 'items' ? '?' + new URLSearchParams(filter) : '')).then(setRows)
+  }, [tab, filter])
+  const customerRows = rows.filter(r => r.key !== '** ALL **')
+  const visibleCustomerRows = customerRows.filter(r => {
+    const last = Number(r.last_year) || 0
+    const current = Number(r.ytd_ord) || 0
+    if (mode === 'active') return last > 0 || current > 0
+    if (mode === 'inactive') return last === 0 && current === 0
+    return true
+  })
+  const sum = (key: string) => visibleCustomerRows.reduce((a, r) => a + (Number(r[key]) || 0), 0)
+  const footerRow = tab === 'customers' && mode !== 'all'
+    ? { key: '** ALL **', last_year: sum('last_year'), this_year: sum('this_year'),
+        ytd_ord: sum('ytd_ord'), ytd_shp: sum('ytd_shp') }
+    : rows.find(r => r.key === '** ALL **')
+  return <div className="page-full"><h2>Order analysis</h2>
+    <div className="tabs"><button className={tab === 'customers' ? 'active' : ''} onClick={() => setTab('customers')}>Customers</button>
+      <button className={tab === 'items' ? 'active' : ''} onClick={() => setTab('items')}>Items</button></div>
+    {tab === 'items' && <div className="search-row"><Filters fields={[{ key: 'customer', label: 'Customer' }, { key: 'item', label: 'Item' }]} onChange={setFilter} /></div>}
+    {tab === 'customers' && <div className="summary-bar">
+      <span>Customers: <b>{customerRows.length}</b> (showing <b>{visibleCustomerRows.length}</b>)</span>
+      <span>Last year active: <b>{customerRows.filter(r => (Number(r.last_year) || 0) > 0).length}</b></span>
+      <span>Current year active: <b>{customerRows.filter(r => (Number(r.ytd_ord) || 0) > 0).length}</b></span>
+      <label className="check">Show:
+        <select value={mode} onChange={e => setMode(e.target.value as 'all' | 'active' | 'inactive')}>
+          <option value="all">Both (all)</option>
+          <option value="active">Active only</option>
+          <option value="inactive">Not active only</option>
+        </select>
+      </label>
+    </div>}
+    <div className="list-pane">
+      <DataTable rows={tab === 'customers' ? visibleCustomerRows : rows}
+        footer={tab === 'customers' ? footerRow : undefined}
+        columns={tab === 'customers' ? [
+        { key: 'key', title: 'Customer', width: '110px' }, { key: 'name', title: 'Name', width: '260px' },
+        { key: 'prodline', title: 'Line', width: '60px' },
+        { key: 'last_year', title: 'Last year', width: '100px', align: 'right' },
+        { key: 'this_year', title: 'This year', width: '100px', align: 'right' },
+        { key: 'ytd_ord', title: 'YTD Ord', width: '100px', align: 'right' },
+        { key: 'ytd_shp', title: 'YTD Shp', width: '100px', align: 'right' }] : [
+        { key: 'key', title: 'Item', width: '110px' }, { key: 'name', title: 'Description', width: '300px' },
+        { key: 'ytd_ord', title: 'Ord Qty', width: '90px', align: 'right', format: 'int' },
+        { key: 'ytd_shp', title: 'Shp Qty', width: '90px', align: 'right', format: 'int' },
+        { key: 'latest', title: 'BO Qty', width: '90px', align: 'right', format: 'int' }]} />
+    </div>
+  </div>
+}
+
+function Aging() {
+  const [rows, setRows] = useState<Row[]>([])
+  const [sel, setSel] = useState<Row | null>(null)
+  const [report, setReport] = useState<any>(null)
+  const [mode, setMode] = useState<'all' | 'with' | 'without'>('with')
+  const [msg, setMsg] = useState('')
+  const load = (f: Row = {}) => api<Row[]>('/ar/customers').then(all => {
+    const code = (f.code || '').toLowerCase()
+    const name = (f.name || '').toLowerCase()
+    setRows(all.filter(r => (!code || String(r.cust).toLowerCase().startsWith(code)) &&
+      (!name || String(r.name).toLowerCase().includes(name))))
+  }).catch(e => setMsg(String(e)))
+  const withAr = rows.filter(r => (Number(r.balance) || 0) !== 0)
+  const visibleRows = rows.filter(r => {
+    const has = (Number(r.balance) || 0) !== 0
+    return mode === 'all' || (mode === 'with' ? has : !has)
+  })
+  useEffect(() => { load() }, [])
+  const open = (r: Row) => {
+    setSel(r); setReport(null)
+    api('/ar/aging?customer=' + encodeURIComponent(r.cust))
+      .then(res => { setReport(res); setMsg('') }).catch(e => setMsg(String(e)))
+  }
+  return <div className="page-full"><h2>A/R aging</h2>
+    <div className="search-row">
+      <Filters fields={[{ key: 'code', label: 'Customer code' }, { key: 'name', label: 'Customer name' }]} onChange={load} />
+      <div className="toolbar"><button onClick={() => load()}>Find</button></div>
+    </div>
+    <div className="summary-bar">
+      <span>Customers: <b>{rows.length}</b> (showing <b>{visibleRows.length}</b>)</span>
+      <span>With A/R: <b>{withAr.length}</b></span>
+      <span>No A/R: <b>{rows.length - withAr.length}</b></span>
+      <label className="check">Show:
+        <select value={mode} onChange={e => setMode(e.target.value as 'all' | 'with' | 'without')}>
+          <option value="with">Customers with A/R</option>
+          <option value="without">No A/R</option>
+          <option value="all">All</option>
+        </select>
+      </label>
+    </div>
+    <div className="master-detail">
+      <div className="list-pane">
+        <DataTable rows={visibleRows} columns={[
+          { key: 'cust', title: 'Customer code', width: '120px' },
+          { key: 'name', title: 'Name', width: '320px' },
+          { key: 'balance', title: 'A/R balance', width: '140px', align: 'right' }]}
+          onRowClick={open} />
+      </div>
+      {sel && <div className="detail-pane wide">
+        <div className="detail-title"><h3>{sel.cust} {sel.name}</h3>
+          <button onClick={() => { setSel(null); setReport(null) }}>Close</button></div>
+        {report ? <>
+          <DataTable rows={report.lines || []} columns={[
+            { key: 'inv1', title: 'Invoice', width: '110px' }, { key: 'invdate', title: 'Inv date', width: '110px' },
+            { key: 'duedate', title: 'Due date', width: '110px' },
+            { key: 'current', title: 'Current', align: 'right', width: '100px' },
+            { key: 'days1_30', title: '1-30', align: 'right', width: '100px' },
+            { key: 'days31_60', title: '31-60', align: 'right', width: '100px' },
+            { key: 'days61', title: '61+', align: 'right', width: '100px' },
+            { key: 'payment', title: 'Payment', align: 'right', width: '100px' },
+            { key: 'remark', title: 'Remark' }]} />
+          <div className="totals">
+            <div>Balance forward: <b>{money(report.balance_forward)}</b></div>
+            <div>Current: <b>{money(report.current)}</b></div>
+            <div>1-30: <b>{money(report.days1_30)}</b></div>
+            <div>31-60: <b>{money(report.days31_60)}</b></div>
+            <div>61+: <b>{money(report.days61)}</b></div>
+            <div>Payments: <b>{money(report.payments)}</b></div>
+            <div>Net A/R: <b>{money(report.net_ar)}</b></div>
+          </div>
+          {report.cheques?.length > 0 && <div><h4>Post-dated cheques</h4>
+            <DataTable rows={report.cheques} columns={[
+              { key: 'chqno', title: 'Cheque no', width: '120px' },
+              { key: 'chqdate', title: 'Date', width: '120px' },
+              { key: 'chqamt', title: 'Amount', align: 'right' }]} /></div>}
+          {report.comments?.length > 0 && <div className="comments"><h4>Comments</h4>
+            {report.comments.map((c: string, i: number) => <div key={i}>{c}</div>)}</div>}
+        </> : <div className="msg">Loading…</div>}
+      </div>}
+    </div>
+    {msg && <div className="msg">{msg}</div>}
+  </div>
+}
+
+function History() {
+  const [rows, setRows] = useState<Row[]>([])
+  const [sel, setSel] = useState<Row | null>(null)
+  const [history, setHistory] = useState<Row[]>([])
+  const [from, setFrom] = useState(sixMonthsAgo)
+  const [mode, setMode] = useState<'all' | 'with' | 'without'>('with')
+  const [kind, setKind] = useState<'both' | 'invoice' | 'payment'>('both')
+  const [msg, setMsg] = useState('')
+  const load = (f: Row = {}) => api<Row[]>('/ar/customers').then(all => {
+    const code = (f.code || '').toLowerCase()
+    const name = (f.name || '').toLowerCase()
+    setRows(all.filter(r => (!code || String(r.cust).toLowerCase().startsWith(code)) &&
+      (!name || String(r.name).toLowerCase().includes(name))))
+  }).catch(e => setMsg(String(e)))
+  useEffect(() => { load() }, [])
+  const loadHistory = (cust: string, fromDate: string) =>
+    api<Row[]>('/ar/history?customer=' + encodeURIComponent(cust) + '&from=' + encodeURIComponent(fromDate))
+      .then(res => { setHistory(res); setMsg('') }).catch(e => setMsg(String(e)))
+  const withAr = rows.filter(r => (Number(r.balance) || 0) !== 0)
+  const visibleRows = rows.filter(r => {
+    const has = (Number(r.balance) || 0) !== 0
+    return mode === 'all' || (mode === 'with' ? has : !has)
+  })
+  const open = (r: Row) => { setSel(r); setHistory([]); loadHistory(r.cust, from) }
+  const onSearch = (f: Row) => {
+    load(f)
+    if (sel) loadHistory(sel.cust, from)
+  }
+  const changeFrom = (d: string) => {
+    setFrom(d)
+    if (sel) loadHistory(sel.cust, d)
+  }
+  const visibleHistory = history.filter(h => kind === 'both' || h.kind === kind)
+  return <div className="page-full"><h2>A/R history</h2>
+    <div className="search-row">
+      <Filters fields={[{ key: 'code', label: 'Customer code' }, { key: 'name', label: 'Customer name' }]}
+        onChange={onSearch} />
+      <div className="toolbar"><button onClick={() => { if (sel) loadHistory(sel.cust, from); else load() }}>Find</button></div>
+    </div>
+    <div className="summary-bar">
+      <span>Customers: <b>{rows.length}</b> (showing <b>{visibleRows.length}</b>)</span>
+      <span>With A/R: <b>{withAr.length}</b></span>
+      <span>No A/R: <b>{rows.length - withAr.length}</b></span>
+      <label className="check">Show:
+        <select value={mode} onChange={e => setMode(e.target.value as 'all' | 'with' | 'without')}>
+          <option value="with">Customers with A/R</option>
+          <option value="without">No A/R</option>
+          <option value="all">All</option>
+        </select>
+      </label>
+    </div>
+    <div className="master-detail">
+      <div className="list-pane">
+        <DataTable rows={visibleRows} columns={[
+          { key: 'cust', title: 'Customer code', width: '120px' },
+          { key: 'name', title: 'Name', width: '320px' },
+          { key: 'balance', title: 'A/R balance', width: '140px', align: 'right' }]}
+          onRowClick={open} />
+      </div>
+      {sel && <div className="detail-pane wide fill-detail">
+        <div className="detail-title"><h3>{sel.cust} {sel.name}</h3>
+          <button onClick={() => setSel(null)}>Close</button></div>
+        <div className="toolbar history-toolbar">
+          <label className="field"><span>From date</span><input type="date" value={from}
+            onChange={e => changeFrom(e.target.value)} /></label>
+          <label className="check">Show:
+            <select value={kind} onChange={e => setKind(e.target.value as 'both' | 'invoice' | 'payment')}>
+              <option value="both">Both</option>
+              <option value="invoice">Invoices only</option>
+              <option value="payment">Payments only</option>
+            </select>
+          </label>
+          <span>{visibleHistory.length} records</span>
+        </div>
+        <DataTable rows={visibleHistory} columns={[
+          { key: 'trndate', title: 'Date', width: '110px' }, { key: 'invnos', title: 'Invoice', width: '140px' },
+          { key: 'duedate', title: 'Due date', width: '110px' },
+          { key: 'amt1', title: 'Invoice amt', align: 'right', width: '110px' },
+          { key: 'amt2', title: 'Payment', align: 'right', width: '110px' },
+          { key: 'remark', title: 'Remark' }]} />
+      </div>}
+    </div>
+    {msg && <div className="msg">{msg}</div>}
+  </div>
+}
+
+function SalesOrders() {
+  const [dir, setDir] = useState('.')
+  const [files, setFiles] = useState<Row[]>([])
+  const [doc, setDoc] = useState<any>(null)
+  const [path, setPath] = useState('')
+  const [msg, setMsg] = useState('')
+  const list = () => api('/sales-orders?dir=' + encodeURIComponent(dir)).then(setFiles).catch(e => setMsg(String(e)))
+  const open = (p: string) => api('/sales-orders/open?path=' + encodeURIComponent(p)).then(d => { setDoc(d); setPath(p) }).catch(e => setMsg(String(e)))
+  const save = async () => {
+    try { await api('/sales-orders/save', { method: 'POST', body: JSON.stringify({ path, doc }) }); setMsg('Saved') }
+    catch (e) { setMsg(String(e)) }
+  }
+  return <div><h2>Sales orders (JSON documents)</h2>
+    <div className="filters"><label className="field"><span>Directory</span><input value={dir} onChange={e => setDir(e.target.value)} /></label></div>
+    <div className="toolbar"><button onClick={list}>List files</button></div>
+    <DataTable rows={files} columns={[{ key: 'name', title: 'File' }, { key: 'path', title: 'Path' }]}
+      onRowClick={r => open(r.path)} empty="No JSON sales-order files in this directory." />
+    {doc && <div className="detail"><h3>{path}</h3>
+      <div className="grid">
+        <Field label="Order no" value={doc.hdr?.SONO} onChange={v => setDoc({ ...doc, hdr: { ...doc.hdr, SONO: v } })} />
+        <Field label="Order date" value={doc.hdr?.SODATE} onChange={v => setDoc({ ...doc, hdr: { ...doc.hdr, SODATE: v } })} />
+        <Field label="Customer" value={doc.hdr?.CUST} onChange={v => setDoc({ ...doc, hdr: { ...doc.hdr, CUST: v } })} />
+        <Field label="Name" value={doc.hdr?.CNAME} onChange={v => setDoc({ ...doc, hdr: { ...doc.hdr, CNAME: v } })} />
+        <Field label="Cust order no" value={doc.hdr?.CORDNO} onChange={v => setDoc({ ...doc, hdr: { ...doc.hdr, CORDNO: v } })} />
+        <Field label="Ship date" value={doc.hdr?.CSHIP} onChange={v => setDoc({ ...doc, hdr: { ...doc.hdr, CSHIP: v } })} />
+        <Field label="FOB" value={doc.hdr?.CFOB} onChange={v => setDoc({ ...doc, hdr: { ...doc.hdr, CFOB: v } })} />
+      </div>
+      <label className="field"><span>Remark</span><textarea value={doc.hdr?.REMARK || ''}
+        onChange={e => setDoc({ ...doc, hdr: { ...doc.hdr, REMARK: e.target.value } })} /></label>
+      <h4>Items</h4>
+      <div className="table-wrap"><table><thead><tr><th>Item</th><th>Description</th><th>Qty</th><th>Price</th><th>Vol disc</th><th>Sub</th><th></th></tr></thead>
+        <tbody>{(doc.itm || []).map((l: any, i: number) => <tr key={i}>
+          <td><input value={l.ITEM} onChange={e => { const n = [...doc.itm]; n[i] = { ...l, ITEM: e.target.value }; setDoc({ ...doc, itm: n }) }} /></td>
+          <td><input value={l.DESCRIP} onChange={e => { const n = [...doc.itm]; n[i] = { ...l, DESCRIP: e.target.value }; setDoc({ ...doc, itm: n }) }} /></td>
+          <td><input type="number" value={l.ORDQTY} onChange={e => { const n = [...doc.itm]; n[i] = { ...l, ORDQTY: +e.target.value }; setDoc({ ...doc, itm: n }) }} /></td>
+          <td><input type="number" step="0.01" value={l.PRICE} onChange={e => { const n = [...doc.itm]; n[i] = { ...l, PRICE: +e.target.value }; setDoc({ ...doc, itm: n }) }} /></td>
+          <td><input type="number" step="0.01" value={l.VOLDISC} onChange={e => { const n = [...doc.itm]; n[i] = { ...l, VOLDISC: +e.target.value }; setDoc({ ...doc, itm: n }) }} /></td>
+          <td>{money(l.SUB)}</td>
+          <td><button onClick={() => setDoc({ ...doc, itm: doc.itm.filter((_: any, j: number) => j !== i) })}>×</button></td>
+        </tr>)}</tbody></table></div>
+      <div className="toolbar"><button onClick={() => setDoc({ ...doc, itm: [...(doc.itm || []), { ITEM: '', DESCRIP: '', REMARK: '', ORDQTY: 0, PRICE: 0, VOLDISC: 0, SUB: 0 }] })}>Add item</button>
+        <button onClick={save}>Save</button></div>
+    </div>}
+    {msg && <div className="msg">{msg}</div>}
+  </div>
+}
+
+function SettingsPage() {
+  const [s, setS] = useState<any>(null)
+  const [msg, setMsg] = useState('')
+  useEffect(() => { api('/settings').then(setS) }, [])
+  if (!s) return <div>Loading…</div>
+  const smtp = s.smtp || {}
+  const save = async () => {
+    try { await api('/settings', { method: 'PUT', body: JSON.stringify(s) }); setMsg('Saved') }
+    catch (e) { setMsg(String(e)) }
+  }
+  return <div><h2>Settings</h2><div className="grid">
+    <Field label="SMTP host" value={smtp.host} onChange={v => setS({ ...s, smtp: { ...smtp, host: v } })} />
+    <Field label="Port" type="number" value={smtp.port} onChange={v => setS({ ...s, smtp: { ...smtp, port: +v } })} />
+    <Field label="User" value={smtp.user} onChange={v => setS({ ...s, smtp: { ...smtp, user: v } })} />
+    <Field label="Password" type="password" value={smtp.password} onChange={v => setS({ ...s, smtp: { ...smtp, password: v } })} />
+    <Field label="From" value={smtp.from} onChange={v => setS({ ...s, smtp: { ...smtp, from: v } })} />
+  </div>
+    <div className="toolbar"><button onClick={save}>Save</button></div>
+    {msg && <div className="msg">{msg}</div>}
+  </div>
+}
+
+function OpenDbDialog({ onOpen, onClose }: { onOpen: (p: string) => void; onClose: () => void }) {
+  const [view, setView] = useState<any>(null)
+  const [path, setPath] = useState('')
+  const [recent, setRecent] = useState<string[]>([])
+  const [msg, setMsg] = useState('')
+  const browse = (p = '') => api('/files/browse?path=' + encodeURIComponent(p))
+    .then(v => { setView(v); setPath(v.path); setMsg('') })
+    .catch(e => setMsg(String(e)))
+  useEffect(() => { browse(); api('/db/recent').then(setRecent).catch(() => {}) }, [])
+  return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
+    <div className="modal">
+      <h3>Open database</h3>
+      {recent.length > 0 && <div className="recent">
+        <div className="recent-title">Recent databases</div>
+        {recent.map(p => <button key={p} className="recent-item"
+          onClick={() => onOpen(p)}>{p}</button>)}
+      </div>}
+      <div className="pathbar">
+        <input value={path} onChange={e => setPath(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && browse(path)} />
+        <button onClick={() => browse(path)}>Go</button>
+        {view?.parent && view.parent !== view.path && <button onClick={() => browse(view.parent)}>↑ Up</button>}
+      </div>
+      {view?.roots?.length > 0 && <div className="roots">
+        {view.roots.map((r: any) => <button key={r.path} onClick={() => browse(r.path)}>{r.name}</button>)}
+        <button onClick={() => browse(view.home)}>Home</button>
+      </div>}
+      {msg && <div className="msg">{msg}</div>}
+      <div className="filelist">
+        {(view?.entries || []).map((e: any) => <button key={e.path}
+          className="fileitem" onClick={() => e.dir ? browse(e.path) : onOpen(e.path)}>
+          <span>{e.dir ? '📁' : '🗄'}</span><span>{e.name}</span>
+          {!e.dir && <span className="size">{(e.size / 1024).toFixed(0)} KB</span>}
+        </button>)}
+      </div>
+      <div className="toolbar"><button onClick={onClose}>Cancel</button></div>
+    </div>
+  </div>
+}
+
+export default function App() {
+  const [page, setPage] = useState('customers')
+  const [status, setStatus] = useState<any>(null)
+  const [path, setPath] = useState('')
+  const [dialog, setDialog] = useState(false)
+  const [msg, setMsg] = useState('')
+  const refresh = () => api('/status').then(setStatus).catch(() => setStatus(null))
+  useEffect(() => { refresh() }, [])
+  const open = async (target?: string) => {
+    const p = target ?? path
+    try { await api('/db/open', { method: 'POST', body: JSON.stringify({ path: p }) }); setMsg(''); window.location.reload() }
+    catch (e) { setMsg(String(e)) }
+  }
+  const close = async () => { await api('/db/close', { method: 'POST' }); window.location.reload() }
+  const menu: { group: string; items: { id: string; label: string }[] }[] = [
+    { group: 'View', items: [{ id: 'customers', label: 'Customers' }, { id: 'items', label: 'Items' }, { id: 'orders', label: 'Orders' }] },
+    { group: 'List', items: [{ id: 'order-items', label: 'Order items' }, { id: 'back-orders', label: 'Back orders' }] },
+    { group: 'Report', items: [{ id: 'analysis', label: 'Order analysis' }, { id: 'aging', label: 'A/R aging' }, { id: 'history', label: 'A/R history' }] },
+    { group: 'Sales', items: [{ id: 'sales', label: 'Sales orders (JSON)' }] },
+    { group: 'Settings', items: [{ id: 'settings', label: 'Settings' }] },
+  ]
+  return <div className="app">
+    <header>
+      <b>PEL Offline Browser</b>
+      <span className="dbinfo">{status?.open ? `Database: ${status.database.path} — data as of ${status.database?.meta?.db_date || ''}` : 'No database opened'}</span>
+      <button onClick={() => setDialog(true)}>Open database…</button>
+      <button onClick={close}>Close</button>
+    </header>
+    <aside>{menu.map(g => <div key={g.group} className="menu-group">
+      <div className="menu-title">{g.group}</div>
+      {g.items.map(i => <button key={i.id} className={page === i.id ? 'active' : ''}
+        onClick={() => setPage(i.id)}>{i.label}</button>)}
+    </div>)}</aside>
+    <main>
+      {msg && <div className="msg">{msg}</div>}
+      {page === 'customers' && <Customers />}
+      {page === 'items' && <Items />}
+      {page === 'orders' && <Orders readOnly={false} />}
+      {page === 'order-items' && <OrderItems />}
+      {page === 'back-orders' && <BackOrders />}
+      {page === 'analysis' && <Analysis />}
+      {page === 'aging' && <Aging />}
+      {page === 'history' && <History />}
+      {page === 'sales' && <SalesOrders />}
+      {page === 'settings' && <SettingsPage />}
+    </main>
+    {dialog && <OpenDbDialog onClose={() => setDialog(false)}
+      onOpen={p => { setPath(p); setDialog(false); open(p) }} />}
+  </div>
+}

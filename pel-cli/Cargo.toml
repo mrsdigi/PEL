@@ -1,0 +1,12 @@
+[package]
+name = "pel-cli"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+pel-core = { path = "../pel-core" }
+rusqlite.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+serde_json.workspace = true
+tracing-subscriber.workspace = true

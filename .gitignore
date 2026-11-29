@@ -1,0 +1,16 @@
+# Rust build output
+/target/
+
+# Node / Vite
+pel-web/node_modules/
+pel-web/dist/
+pel-web/.vite/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Local configuration and database files
+*.sdb
+*.dat
+*.BAK

@@ -898,8 +898,27 @@ export default function App() {
   const [path, setPath] = useState('')
   const [dialog, setDialog] = useState(false)
   const [msg, setMsg] = useState('')
+  const [checking, setChecking] = useState(false)
   const refresh = () => api('/status').then(setStatus).catch(() => setStatus(null))
-  useEffect(() => { refresh() }, [])
+  useEffect(() => {
+    refresh()
+    const t = setTimeout(refresh, 3000)
+    return () => clearTimeout(t)
+  }, [])
+  const checkUpdates = async () => {
+    setChecking(true)
+    try { await api('/update/check', { method: 'POST' }); await refresh() }
+    catch (e) { setMsg(String(e)) }
+    setChecking(false)
+  }
+  const installUpdate = async () => {
+    if (!confirm('Install the update and restart PEL?')) return
+    try {
+      await api('/update/install', { method: 'POST' })
+      setMsg('Installing update — the program will restart shortly.')
+      setTimeout(() => window.location.reload(), 4000)
+    } catch (e) { setMsg(String(e)) }
+  }
   const open = async (target?: string) => {
     const p = target ?? path
     try { await api('/db/open', { method: 'POST', body: JSON.stringify({ path: p }) }); setMsg(''); window.location.reload() }
@@ -910,13 +929,16 @@ export default function App() {
     { group: 'View', items: [{ id: 'customers', label: 'Customers' }, { id: 'items', label: 'Items' }, { id: 'orders', label: 'Orders' }] },
     { group: 'List', items: [{ id: 'order-items', label: 'Order items' }, { id: 'back-orders', label: 'Back orders' }] },
     { group: 'Report', items: [{ id: 'analysis', label: 'Order analysis' }, { id: 'item-analysis', label: 'Item analysis' }, { id: 'aging', label: 'A/R aging' }, { id: 'history', label: 'A/R history' }] },
-    { group: 'Sales', items: [{ id: 'sales', label: 'Sales orders (JSON)' }] },
+    // { group: 'Sales', items: [{ id: 'sales', label: 'Sales orders (JSON)' }] },
   ]
   return <div className="app">
     <header>
       <b>PEL Offline Browser</b>
       <span className="dbinfo">{status?.open ? `Database: ${status.database.path} — data as of ${status.database?.meta?.db_date || ''}` : 'No database opened'}</span>
+      {status?.update && <span className="update-banner">Update {status.update.version} available
+        <button onClick={installUpdate}>Install</button></span>}
       <button onClick={() => setDialog(true)}>Open database…</button>
+      <button onClick={checkUpdates} disabled={checking}>{checking ? 'Checking…' : 'Check updates'}</button>
       <button onClick={close}>Close</button>
     </header>
     <aside>{menu.map(g => <div key={g.group} className="menu-group">

@@ -1,13 +1,14 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use tower_http::services::ServeDir;
+use include_dir::{include_dir, Dir};
 use pel_core::db::Database;
 use pel_core::logic::{aging_report, ar_history};
 use pel_core::models::{RefOrderHeader, RefOrderLine, SalesOrderDoc};
@@ -17,10 +18,17 @@ use pel_core::settings::{default_config_path, RecentDatabases};
 use pel_core::Result;
 use serde_json::{json, Value};
 
+mod updater;
+use updater::UpdateInfo;
+
+/// The web UI is compiled into the binary so a release is a single file.
+static WEB_DIR: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../pel-web/dist");
+
 struct AppState {
     db: Mutex<Option<Database>>,
     settings: Mutex<RecentDatabases>,
     sales: Mutex<SalesOrderStore>,
+    update: Mutex<Option<UpdateInfo>>,
     config_path: PathBuf,
 }
 
@@ -149,8 +157,25 @@ async fn main() -> anyhow::Result<()> {
         db: Mutex::new(None),
         settings: Mutex::new(settings),
         sales: Mutex::new(sales),
+        update: Mutex::new(None),
         config_path,
     });
+
+    // Check for a newer release in the background on startup.
+    {
+        let state_for_check = state.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            match updater::check().await {
+                Ok(Some(info)) => {
+                    tracing::info!("update available: {}", info.version);
+                    *state_for_check.update.lock().unwrap() = Some(info);
+                }
+                Ok(None) => tracing::info!("already up to date"),
+                Err(e) => tracing::warn!("update check failed: {}", e),
+            }
+        });
+    }
 
     let api = Router::new()
         .route("/api/health", get(|| async { Json(json!({ "ok": true })) }))
@@ -159,6 +184,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/db/close", post(close_db))
         .route("/api/db/recent", get(recent_databases))
         .route("/api/files/browse", get(browse_files))
+        .route("/api/update/check", post(update_check))
+        .route("/api/update/install", post(update_install))
         .route("/api/meta", get(meta))
         .route("/api/customers", get(list_customers))
         .route("/api/customers/{code}", get(get_customer).put(put_customer).delete(delete_customer))
@@ -182,7 +209,7 @@ async fn main() -> anyhow::Result<()> {
 
     let app = Router::new()
         .route("/", get(spa))
-        .nest_service("/assets", ServeDir::new("pel-web/dist/assets"))
+        .route("/assets/{path}", get(asset))
         .merge(api)
         .fallback(spa);
 
@@ -208,10 +235,21 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn spa() -> Response {
-    let html = std::fs::read("pel-web/dist/index.html").unwrap_or_else(|_| {
-        b"<h1>PEL web UI is not built. Run 'npm run build' in pel-web.</h1>".to_vec()
-    });
+    let html = WEB_DIR.get_file("index.html")
+        .map(|f| f.contents())
+        .unwrap_or(b"<h1>PEL web UI is not available.</h1>" as &[u8]);
     (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], html).into_response()
+}
+
+async fn asset(Path(path): Path<String>) -> Response {
+    let key = format!("assets/{}", path);
+    match WEB_DIR.get_file(&key) {
+        Some(file) => {
+            let mime = mime_guess::from_path(&key).first_or_octet_stream();
+            (StatusCode::OK, [(header::CONTENT_TYPE, mime.as_ref())], file.contents()).into_response()
+        }
+        None => spa().await,
+    }
 }
 
 async fn status(State(s): State<Arc<AppState>>) -> Json<Value> {
@@ -224,7 +262,35 @@ async fn status(State(s): State<Arc<AppState>>) -> Json<Value> {
             "meta": meta,
         })
     });
-    Json(json!({ "open": info.is_some(), "database": info }))
+    let update = s.update.lock().unwrap().clone();
+    Json(json!({
+        "open": info.is_some(),
+        "database": info,
+        "version": env!("CARGO_PKG_VERSION"),
+        "update": update,
+    }))
+}
+
+async fn update_check(State(s): State<Arc<AppState>>) -> ApiResult<Json<Value>> {
+    let found = updater::check().await.map_err(|e| {
+        ApiError(StatusCode::BAD_GATEWAY, e.to_string())
+    })?;
+    *s.update.lock().unwrap() = found.clone();
+    Ok(Json(json!({ "update": found })))
+}
+
+async fn update_install(State(s): State<Arc<AppState>>) -> ApiResult<Json<Value>> {
+    let info = s.update.lock().unwrap().clone()
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "no update available".into()))?;
+    updater::download_and_install(&info).await.map_err(|e| {
+        ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+    })?;
+    // Let the HTTP response flush before terminating for the restart.
+    tokio::spawn(async {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        std::process::exit(0);
+    });
+    Ok(Json(json!({ "ok": true })))
 }
 
 async fn open_db(State(s): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Json<Value>> {

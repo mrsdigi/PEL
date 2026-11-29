@@ -4,6 +4,8 @@ body { margin: 0; font: 13px "Segoe UI", system-ui, sans-serif; color: #1f2933; 
 header { grid-column: 1 / -1; background: #17324d; color: white; display: flex; align-items: center; gap: 10px; padding: 0 14px; }
 header b { font-size: 15px; white-space: nowrap; }
 header .dbinfo { flex: 1; color: #b9d1e6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.update-banner { display: inline-flex; align-items: center; gap: 6px; background: #f0b429; color: #1f2933; padding: 3px 8px; border-radius: 3px; font-size: 12px; white-space: nowrap; }
+.update-banner button { padding: 2px 8px; font-size: 11px; }
 header input { width: 260px; }
 aside { background: #20394f; padding: 10px 0; overflow-y: auto; }
 .menu-group { margin-bottom: 12px; }

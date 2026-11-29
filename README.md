@@ -71,6 +71,22 @@ back orders, totals, analysis and A/R aging.
 - There is no settings page. `~/.pel/recent.json` only remembers recently opened
   databases for the Open dialog.
 
+## Updates
+
+The server checks GitHub Releases on startup and offers a **Check updates** button
+in the header. When a newer `vX.Y.Z` tag is published, an **Install** button appears;
+clicking it downloads the platform binary, verifies its SHA-256 against
+`checksums.txt`, replaces the running executable and restarts the program.
+
+Releases are built automatically by `.github/workflows/release.yml` when a `v*`
+tag is pushed. To publish an update:
+
+1. Bump the workspace version in `Cargo.toml` (`version = "X.Y.Z"`).
+2. Commit and push the change.
+3. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+
+The web UI is compiled into the server binary, so each release is a single executable.
+
 ## Remaining work
 
 - Email sending (can be added later via the OS mail client).

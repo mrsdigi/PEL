@@ -186,6 +186,20 @@ pub struct RefOrderLine {
     pub mdate: String,
 }
 
+/// Per-item analysis for one customer, split by order date.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ItemAnalysisRow {
+    pub catpage: String,
+    pub key: String,
+    pub name: String,
+    pub last_mtd_ord: i64,
+    pub last_mtd_shp: i64,
+    pub last_eoy_ord: i64,
+    pub last_eoy_shp: i64,
+    pub cur_mtd_ord: i64,
+    pub cur_mtd_shp: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct CustomerSale {
     pub cust: String,

@@ -100,6 +100,35 @@ fn ar_aging_handles_balance_forward_and_post_dated_cheques() {
 }
 
 #[test]
+fn item_analysis_windows_use_order_dates() {
+    let db = Database::in_memory().unwrap();
+    let c = &db.conn;
+    let as_of = chrono::NaiveDate::from_ymd_opt(2026, 11, 28).unwrap();
+    let serial = (as_of - chrono::NaiveDate::from_ymd_opt(1899, 12, 30).unwrap()).num_days();
+    c.execute("INSERT INTO zregistry (key,name,value) VALUES ('system.db.','date',?1)",
+        rusqlite::params![serial.to_string()]).unwrap();
+    c.execute("INSERT INTO cust (CUST,NAME) VALUES ('C1','Test Customer')", []).unwrap();
+    c.execute("INSERT INTO item (ITEM,DESCRIP,CATAPAGE) VALUES ('I1','Test item','P1')", []).unwrap();
+    for (refno, date) in [
+        ("R1", "2025-06-01"), ("R2", "2025-11-01"), ("R3", "2025-12-01"),
+        ("R4", "2026-01-15"), ("R5", "2026-11-20"),
+    ] {
+        c.execute("INSERT INTO ordhdr (REFNO,REFDATE,CUST) VALUES (?1,?2,'C1')",
+            rusqlite::params![refno, date]).unwrap();
+    }
+    for (refno, ord, shp) in [("R1", 10, 5), ("R2", 20, 10), ("R3", 30, 15), ("R4", 40, 20), ("R5", 50, 25)] {
+        c.execute("INSERT INTO orditm (REFNO,ITEM,ORDQTY,SHPQTY) VALUES (?1,'I1',?2,?3)",
+            rusqlite::params![refno, ord, shp]).unwrap();
+    }
+    let rows = pel_core::repo::analysis_customer_items(c, "C1").unwrap();
+    let r = rows.iter().find(|x| x.key == "I1").unwrap();
+    assert_eq!(r.catpage, "P1");
+    assert_eq!((r.last_mtd_ord, r.last_mtd_shp), (30, 15));
+    assert_eq!((r.last_eoy_ord, r.last_eoy_shp), (60, 30));
+    assert_eq!((r.cur_mtd_ord, r.cur_mtd_shp), (90, 45));
+}
+
+#[test]
 fn in_memory_database_uses_legacy_schema() {
     let db = Database::in_memory().unwrap();
     let tables: Vec<String> = db.conn.prepare("SELECT name FROM sqlite_master WHERE type='table'")

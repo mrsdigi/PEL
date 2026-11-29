@@ -360,8 +360,8 @@ async fn analysis_customers(State(s): State<Arc<AppState>>) -> ApiResult<Json<Va
 }
 
 async fn analysis_items(State(s): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> ApiResult<Json<Value>> {
-    let f = filter_from(&q);
-    state_db(&s, |db| repo::analysis_items(&db.conn, &f)).map(as_json)
+    let customer = q.get("customer").cloned().unwrap_or_default();
+    state_db(&s, |db| repo::analysis_customer_items(&db.conn, &customer)).map(as_json)
 }
 
 async fn ar_customers(State(s): State<Arc<AppState>>) -> ApiResult<Json<Value>> {

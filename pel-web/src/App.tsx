@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { api, csvUrl } from './api'
 
 type Row = Record<string, any>
-type Column = { key: string; title: string; width?: string; align?: 'right' | 'left'; format?: 'int' }
+type Column = { key: string; title: string; width?: string; align?: 'right' | 'left'; format?: 'int'; group?: string }
 
 const money = (v: any) => {
   if (v === null || v === undefined || v === '') return ''
@@ -35,13 +35,23 @@ function DataTable({ rows, columns, onRowClick, empty, footer }: {
     return Number.isFinite(n) && n > 0 ? n : 100
   })
   const total = weights.reduce((a, b) => a + b, 0)
+  const groups: { label: string; count: number }[] = []
+  columns.forEach(c => {
+    const label = c.group || ''
+    if (groups.length && groups[groups.length - 1].label === label) groups[groups.length - 1].count++
+    else groups.push({ label, count: 1 })
+  })
+  const grouped = groups.some(g => g.label)
   return (
     <div className="table-wrap">
       <table>
         <colgroup>{columns.map((c, i) => (
           <col key={c.key} style={{ width: `${(weights[i] / total * 100).toFixed(3)}%` }} />
         ))}</colgroup>
-        <thead>
+        <thead className={grouped ? 'grouped' : ''}>
+          {grouped && <tr>{groups.map((g, i) => (
+            <th key={i} colSpan={g.count}>{g.label}</th>
+          ))}</tr>}
           <tr>
             {columns.map(c => (
               <th key={c.key} style={{ textAlign: c.align || 'left' }}
@@ -385,17 +395,13 @@ function SimpleList({ title, endpoint, kind, columns, fields }: {
 }
 
 function Analysis() {
-  const [tab, setTab] = useState<'customers' | 'items'>('customers')
   const [rows, setRows] = useState<Row[]>([])
   const [filter, setFilter] = useState<Row>({})
   const [mode, setMode] = useState<'all' | 'active' | 'inactive'>('active')
-  const [selCustomer, setSelCustomer] = useState<Row | null>(null)
-  const [customerItems, setCustomerItems] = useState<Row[]>([])
-  useEffect(() => {
-    setSelCustomer(null)
-    api('/analysis/' + tab + (tab === 'items' ? '?' + new URLSearchParams(filter) : '')).then(setRows)
-  }, [tab, filter])
-  const customerRows = rows.filter(r => r.key !== '** ALL **')
+  useEffect(() => { api<Row[]>('/analysis/customers').then(setRows) }, [])
+  const customerRows = rows.filter(r => r.key !== '** ALL **' &&
+    (!filter.code || String(r.key).toLowerCase().startsWith(String(filter.code).toLowerCase())) &&
+    (!filter.name || String(r.name).toLowerCase().includes(String(filter.name).toLowerCase())))
   const visibleCustomerRows = customerRows.filter(r => {
     const last = Number(r.last_year) || 0
     const current = Number(r.ytd_ord) || 0
@@ -404,55 +410,134 @@ function Analysis() {
     return true
   })
   const sum = (key: string) => visibleCustomerRows.reduce((a, r) => a + (Number(r[key]) || 0), 0)
-  const footerRow = tab === 'customers' && mode !== 'all'
+  const footerRow = mode !== 'all'
     ? { key: '** ALL **', last_year: sum('last_year'), this_year: sum('this_year'),
         ytd_ord: sum('ytd_ord'), ytd_shp: sum('ytd_shp') }
     : rows.find(r => r.key === '** ALL **')
-  const openCustomer = (r: Row) => {
-    setSelCustomer(r)
-    api<Row[]>('/analysis/items?customer=' + encodeURIComponent(r.key)).then(setCustomerItems)
-  }
-  const itemColumns: Column[] = [
-    { key: 'key', title: 'Item', width: '110px' }, { key: 'name', title: 'Description', width: '300px' },
-    { key: 'ytd_ord', title: 'Ord Qty', width: '90px', align: 'right', format: 'int' },
-    { key: 'ytd_shp', title: 'Shp Qty', width: '90px', align: 'right', format: 'int' },
-    { key: 'latest', title: 'BO Qty', width: '90px', align: 'right', format: 'int' }]
+  const customerColumns: Column[] = [
+    { key: 'key', title: 'Customer', width: '110px' }, { key: 'name', title: 'Name', width: '260px' },
+    { key: 'prodline', title: 'Line', width: '60px' },
+    { key: 'last_year', title: 'Last year', width: '100px', align: 'right' },
+    { key: 'this_year', title: 'This year', width: '100px', align: 'right' },
+    { key: 'ytd_ord', title: 'YTD Ord', width: '100px', align: 'right' },
+    { key: 'ytd_shp', title: 'YTD Shp', width: '100px', align: 'right' }]
   return <div className="page-full"><h2>Order analysis</h2>
-    <div className="tabs"><button className={tab === 'customers' ? 'active' : ''} onClick={() => setTab('customers')}>Customers</button>
-      <button className={tab === 'items' ? 'active' : ''} onClick={() => setTab('items')}>Items</button></div>
-    {tab === 'customers' ? <>
-      <div className="summary-bar">
-        <span>Customers: <b>{customerRows.length}</b> (showing <b>{visibleCustomerRows.length}</b>)</span>
-        <span>Last year active: <b>{customerRows.filter(r => (Number(r.last_year) || 0) > 0).length}</b></span>
-        <span>Current year active: <b>{customerRows.filter(r => (Number(r.ytd_ord) || 0) > 0).length}</b></span>
-        <label className="check">Show:
-          <select value={mode} onChange={e => setMode(e.target.value as 'all' | 'active' | 'inactive')}>
-            <option value="all">Both (all)</option>
-            <option value="active">Active only</option>
-            <option value="inactive">Not active only</option>
-          </select>
-        </label>
+    <div className="search-row">
+      <Filters fields={[{ key: 'code', label: 'Customer code' }, { key: 'name', label: 'Customer name' }]} onChange={setFilter} />
+      <div className="toolbar"><button onClick={() => setFilter({ ...filter })}>Find</button></div>
+    </div>
+    <div className="summary-bar">
+      <span>Customers: <b>{customerRows.length}</b> (showing <b>{visibleCustomerRows.length}</b>)</span>
+      <span>Last year active: <b>{customerRows.filter(r => (Number(r.last_year) || 0) > 0).length}</b></span>
+      <span>Current year active: <b>{customerRows.filter(r => (Number(r.ytd_ord) || 0) > 0).length}</b></span>
+      <label className="check">Show:
+        <select value={mode} onChange={e => setMode(e.target.value as 'all' | 'active' | 'inactive')}>
+          <option value="all">Both (all)</option>
+          <option value="active">Active only</option>
+          <option value="inactive">Not active only</option>
+        </select>
+      </label>
+    </div>
+    <div className="list-pane with-footer">
+      <DataTable rows={visibleCustomerRows} columns={customerColumns} />
+      {footerRow && <div className="table-footer"><table>
+        <colgroup>{customerColumns.map(c => <col key={c.key} style={{ width: c.width }} />)}</colgroup>
+        <tbody><tr>{customerColumns.map(c => (
+          <td key={c.key} style={{ textAlign: c.align || 'left' }}>
+            {c.align === 'right' ? money(Number(footerRow[c.key]) || 0) : (footerRow[c.key] ?? '')}
+          </td>
+        ))}</tr></tbody>
+      </table></div>}
+    </div>
+  </div>
+}
+
+function OrderItemSummary() {
+  const [rows, setRows] = useState<Row[]>([])
+  const [sel, setSel] = useState<Row | null>(null)
+  const [items, setItems] = useState<Row[]>([])
+  const [itemFilter, setItemFilter] = useState<Row>({ code: '', descrip: '' })
+  const [mode, setMode] = useState<'all' | 'active' | 'inactive'>('active')
+  const [msg, setMsg] = useState('')
+  const load = (f: Row = {}) => api<Row[]>('/analysis/customers').then(all => {
+    const code = (f.code || '').toLowerCase()
+    const name = (f.name || '').toLowerCase()
+    setRows(all.filter(r => r.key !== '** ALL **' &&
+      (!code || String(r.key).toLowerCase().startsWith(code)) &&
+      (!name || String(r.name).toLowerCase().includes(name))))
+  }).catch(e => setMsg(String(e)))
+  useEffect(() => { load() }, [])
+  const visibleRows = rows.filter(r => {
+    const last = Number(r.last_year) || 0
+    const current = Number(r.ytd_ord) || 0
+    if (mode === 'active') return last > 0 || current > 0
+    if (mode === 'inactive') return last === 0 && current === 0
+    return true
+  })
+  const changeMode = (m: 'all' | 'active' | 'inactive') => {
+    setMode(m)
+    if (sel && !rows.some(r => r.key === sel.key &&
+      (m === 'all' || (m === 'active'
+        ? (Number(r.last_year) || 0) > 0 || (Number(r.ytd_ord) || 0) > 0
+        : (Number(r.last_year) || 0) === 0 && (Number(r.ytd_ord) || 0) === 0)))) setSel(null)
+  }
+  const open = (r: Row) => {
+    setSel(r)
+    setItemFilter({ code: '', descrip: '' })
+    api<Row[]>('/analysis/items?customer=' + encodeURIComponent(r.key))
+      .then(res => { setItems(res); setMsg('') }).catch(e => setMsg(String(e)))
+  }
+  const visibleItems = items.filter(r =>
+    (!itemFilter.code || String(r.key).toLowerCase().startsWith(String(itemFilter.code).toLowerCase())) &&
+    (!itemFilter.descrip || String(r.name).toLowerCase().includes(String(itemFilter.descrip).toLowerCase())))
+  return <div className="page-full"><h2>Item analysis</h2>
+    <div className="search-row">
+      <Filters fields={[{ key: 'code', label: 'Customer code' }, { key: 'name', label: 'Customer name' }]} onChange={load} />
+      <div className="toolbar"><button onClick={() => load()}>Find</button></div>
+    </div>
+    <div className="summary-bar">
+      <span>Customers: <b>{rows.length}</b> (showing <b>{visibleRows.length}</b>)</span>
+      <span>Last year active: <b>{rows.filter(r => (Number(r.last_year) || 0) > 0).length}</b></span>
+      <span>Current year active: <b>{rows.filter(r => (Number(r.ytd_ord) || 0) > 0).length}</b></span>
+      <label className="check">Show:
+        <select value={mode} onChange={e => changeMode(e.target.value as 'all' | 'active' | 'inactive')}>
+          <option value="all">Both (all)</option>
+          <option value="active">Active only</option>
+          <option value="inactive">Not active only</option>
+        </select>
+      </label>
+    </div>
+    <div className="master-detail">
+      <div className="list-pane">
+        <DataTable rows={visibleRows} columns={[
+          { key: 'key', title: 'Customer code', width: '130px' },
+          { key: 'name', title: 'Name', width: '320px' },
+          { key: 'ytd_ord', title: 'YTD Ord', width: '140px', align: 'right' }]}
+          onRowClick={open} empty="No customers." />
       </div>
-      <div className="master-detail">
-        <div className="list-pane">
-          <DataTable rows={visibleCustomerRows} footer={footerRow} onRowClick={openCustomer} columns={[
-            { key: 'key', title: 'Customer', width: '110px' }, { key: 'name', title: 'Name', width: '260px' },
-            { key: 'prodline', title: 'Line', width: '60px' },
-            { key: 'last_year', title: 'Last year', width: '100px', align: 'right' },
-            { key: 'this_year', title: 'This year', width: '100px', align: 'right' },
-            { key: 'ytd_ord', title: 'YTD Ord', width: '100px', align: 'right' },
-            { key: 'ytd_shp', title: 'YTD Shp', width: '100px', align: 'right' }]} />
+      {sel && <div className="detail-pane wide fill-detail">
+        <div className="detail-title"><h3>{sel.key} {sel.name}</h3>
+          <button onClick={() => setSel(null)}>Close</button></div>
+        <div className="toolbar detail-filter-toolbar">
+          <label className="field"><span>Item code</span><input value={itemFilter.code}
+            onChange={e => setItemFilter({ ...itemFilter, code: e.target.value })} /></label>
+          <label className="field"><span>Description</span><input value={itemFilter.descrip}
+            onChange={e => setItemFilter({ ...itemFilter, descrip: e.target.value })} /></label>
+          <span>{visibleItems.length} items</span>
         </div>
-        {selCustomer && <div className="detail-pane medium fill-detail">
-          <div className="detail-title"><h3>{selCustomer.key} {selCustomer.name}</h3>
-            <button onClick={() => setSelCustomer(null)}>Close</button></div>
-          <DataTable rows={customerItems} columns={itemColumns} empty="No items for this customer." />
-        </div>}
-      </div>
-    </> : <>
-      <div className="search-row"><Filters fields={[{ key: 'customer', label: 'Customer' }, { key: 'item', label: 'Item' }]} onChange={setFilter} /></div>
-      <div className="list-pane"><DataTable rows={rows} columns={itemColumns} /></div>
-    </>}
+        <DataTable rows={visibleItems} columns={[
+          { key: 'catpage', title: 'Cat page', width: '80px' },
+          { key: 'key', title: 'Item', width: '100px' }, { key: 'name', title: 'Description', width: '240px' },
+          { key: 'last_mtd_ord', title: 'Ord', width: '90px', align: 'right', format: 'int', group: 'Last year MTD' },
+          { key: 'last_mtd_shp', title: 'Shp', width: '90px', align: 'right', format: 'int', group: 'Last year MTD' },
+          { key: 'last_eoy_ord', title: 'Ord', width: '90px', align: 'right', format: 'int', group: 'Last year EOY' },
+          { key: 'last_eoy_shp', title: 'Shp', width: '90px', align: 'right', format: 'int', group: 'Last year EOY' },
+          { key: 'cur_mtd_ord', title: 'Ord', width: '90px', align: 'right', format: 'int', group: 'Current MTD' },
+          { key: 'cur_mtd_shp', title: 'Shp', width: '90px', align: 'right', format: 'int', group: 'Current MTD' }]}
+          empty="No items for this customer." />
+      </div>}
+    </div>
+    {msg && <div className="msg">{msg}</div>}
   </div>
 }
 
@@ -771,7 +856,7 @@ export default function App() {
   const menu: { group: string; items: { id: string; label: string }[] }[] = [
     { group: 'View', items: [{ id: 'customers', label: 'Customers' }, { id: 'items', label: 'Items' }, { id: 'orders', label: 'Orders' }] },
     { group: 'List', items: [{ id: 'order-items', label: 'Order items' }, { id: 'back-orders', label: 'Back orders' }] },
-    { group: 'Report', items: [{ id: 'analysis', label: 'Order analysis' }, { id: 'aging', label: 'A/R aging' }, { id: 'history', label: 'A/R history' }] },
+    { group: 'Report', items: [{ id: 'analysis', label: 'Order analysis' }, { id: 'item-analysis', label: 'Item analysis' }, { id: 'aging', label: 'A/R aging' }, { id: 'history', label: 'A/R history' }] },
     { group: 'Sales', items: [{ id: 'sales', label: 'Sales orders (JSON)' }] },
   ]
   return <div className="app">
@@ -794,6 +879,7 @@ export default function App() {
       {page === 'order-items' && <OrderItems />}
       {page === 'back-orders' && <BackOrders />}
       {page === 'analysis' && <Analysis />}
+      {page === 'item-analysis' && <OrderItemSummary />}
       {page === 'aging' && <Aging />}
       {page === 'history' && <History />}
       {page === 'sales' && <SalesOrders />}

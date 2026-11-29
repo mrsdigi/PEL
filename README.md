@@ -62,6 +62,8 @@ back orders, totals, analysis and A/R aging.
 - Order items and back orders (including carry-over prior-year orders), CSV export.
 - Order analysis: customer and item tabs, discounted YTD aggregates, `custsale`
   prior-year columns, `** ALL **` totals row.
+- Order item summary: customer list (code, name, YTD order) with a per-customer
+  item detail table (item, description, order/shipped/back-order quantities).
 - A/R aging with aging buckets, balance forward, post-dated cheques and comments.
 - A/R history (invoices + payments).
 - Sales orders are kept in a **separate local database** (`~/.pel/sales-orders.sqlite`),

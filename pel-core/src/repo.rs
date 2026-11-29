@@ -666,32 +666,47 @@ pub fn analysis_customers(conn: &Connection) -> Result<Vec<AnalysisRow>> {
 }
 
 /// fmRefOrderAnalysis.cpp item tab.
-pub fn analysis_items(conn: &Connection, f: &ListFilter) -> Result<Vec<AnalysisRow>> {
-    let mut sql = String::from(
-        "SELECT o.ITEM AS item, i.DESCRIP AS descrip, \
-         sum(o.ORDQTY) AS tord, sum(o.SHPQTY) AS tshp, sum(o.BOQTY) AS tbo \
+/// Per-item figures for one customer, split by order date relative to the
+/// database's "as of" date. Last-year data is expected to be present in
+/// ordhdr/orditm once the head-office file carries it.
+pub fn analysis_customer_items(conn: &Connection, customer: &str) -> Result<Vec<ItemAnalysisRow>> {
+    let as_of = conn.query_row(
+        "SELECT value FROM zregistry WHERE key='system.db.' AND name='date'",
+        [], |r| r.get::<_, String>(0),
+    ).optional()?
+        .and_then(|v| v.parse::<i64>().ok())
+        .and_then(|n| chrono::NaiveDate::from_ymd_opt(1899, 12, 30)
+            .and_then(|e| e.checked_add_signed(chrono::Duration::days(n))))
+        .unwrap_or_else(|| chrono::Utc::now().date_naive());
+
+    let year = as_of.year();
+    let last = year - 1;
+    let last_start = format!("{:04}-01-01", last);
+    let last_end = format!("{:04}-12-31", last);
+    let anniversary = format!("{:04}-{:02}-{:02}", last, as_of.month(), as_of.day());
+    let cur_start = format!("{:04}-01-01", year);
+    let as_of_str = as_of.format("%Y-%m-%d").to_string();
+
+    let mut stmt = conn.prepare(
+        "SELECT i.CATAPAGE AS catpage, o.ITEM AS item, i.DESCRIP AS descrip, \
+         sum(CASE WHEN h.REFDATE>=?1 AND h.REFDATE<=?2 THEN o.ORDQTY ELSE 0 END) AS lmo, \
+         sum(CASE WHEN h.REFDATE>=?1 AND h.REFDATE<=?2 THEN o.SHPQTY ELSE 0 END) AS lms, \
+         sum(CASE WHEN h.REFDATE>=?3 AND h.REFDATE<=?4 THEN o.ORDQTY ELSE 0 END) AS leo, \
+         sum(CASE WHEN h.REFDATE>=?3 AND h.REFDATE<=?4 THEN o.SHPQTY ELSE 0 END) AS les, \
+         sum(CASE WHEN h.REFDATE>=?5 AND h.REFDATE<=?6 THEN o.ORDQTY ELSE 0 END) AS cmo, \
+         sum(CASE WHEN h.REFDATE>=?5 AND h.REFDATE<=?6 THEN o.SHPQTY ELSE 0 END) AS cms \
          FROM orditm o JOIN ordhdr h ON o.REFNO=h.REFNO \
-         JOIN item i ON o.ITEM=i.ITEM WHERE 1=1",
-    );
-    let mut args: Vec<String> = Vec::new();
-    if !f.customer.is_empty() {
-        sql.push_str(" AND h.CUST LIKE ?");
-        args.push(format!("{}%", f.customer));
-    }
-    if !f.item.is_empty() {
-        sql.push_str(" AND o.ITEM LIKE ?");
-        args.push(format!("{}%", f.item));
-    }
-    sql.push_str(" GROUP BY o.ITEM ORDER BY o.ITEM LIMIT ?");
-    args.push(f.sql_limit().to_string());
-    let mut stmt = conn.prepare(&sql)?;
+         JOIN item i ON o.ITEM=i.ITEM \
+         WHERE h.CUST LIKE ?7 \
+         GROUP BY o.ITEM ORDER BY i.CATAPAGE, o.ITEM",
+    )?;
     let rows = stmt.query_map(
-        rusqlite::params_from_iter(args.iter().map(|s| s.as_str())),
-        |r| Ok(AnalysisRow {
-            key: gv(r, "item")?, name: gv(r, "descrip")?,
-            ytd_ord: gv::<f64>(r, "tord")?, ytd_shp: gv::<f64>(r, "tshp")?,
-            latest: gv::<f64>(r, "tbo")?,
-            ..Default::default()
+        params![last_start, anniversary, last_start, last_end, cur_start, as_of_str, format!("{}%", customer)],
+        |r| Ok(ItemAnalysisRow {
+            catpage: gv(r, "catpage")?, key: gv(r, "item")?, name: gv(r, "descrip")?,
+            last_mtd_ord: gv(r, "lmo")?, last_mtd_shp: gv(r, "lms")?,
+            last_eoy_ord: gv(r, "leo")?, last_eoy_shp: gv(r, "les")?,
+            cur_mtd_ord: gv(r, "cmo")?, cur_mtd_shp: gv(r, "cms")?,
         }),
     )?;
     rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)

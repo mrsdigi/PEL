@@ -20,14 +20,14 @@ jobs:
           - os: macos-latest
             target: aarch64-apple-darwin
             asset: pel-server-macos-aarch64
-          - os: macos-13
+          - os: macos-latest
             target: x86_64-apple-darwin
             asset: pel-server-macos-x86_64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '20'
       - name: Build web UI
@@ -58,7 +58,7 @@ jobs:
           cp "target/${{ matrix.target }}/release/pel-server" "${{ matrix.asset }}"
           shasum -a 256 "${{ matrix.asset }}" > checksums.txt
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.target }}
           path: |
@@ -69,12 +69,12 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
       - name: Combine checksums
         run: cat artifacts/*/checksums.txt > checksums.txt
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: |
             artifacts/*/pel-server-*

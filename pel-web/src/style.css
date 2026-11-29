@@ -32,8 +32,9 @@ button:hover { background: #d8e8f5; }
 .list-pane .table-wrap { overflow-x: hidden; }
 table { border-collapse: collapse; table-layout: fixed; width: 100%; font-size: 12px; }
 th { position: sticky; top: 0; background: #e8eef3; text-align: left; padding: 7px 8px; border-bottom: 1px solid #c6d3dd; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.table-wrap thead.grouped th { position: static; text-align: center; }
-.table-wrap thead.grouped tr:first-child th { background: #dce6ee; font-size: 11px; padding: 4px 6px; }
+.table-wrap thead.grouped th { text-align: center; }
+.table-wrap thead.grouped tr:first-child th { background: #dce6ee; font-size: 11px; padding: 3px 6px; height: 20px; top: 0; }
+.table-wrap thead.grouped tr:nth-child(2) th { top: 20px; }
 td { padding: 5px 8px; border-bottom: 1px solid #edf1f4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .table-wrap tfoot td { position: sticky; bottom: 0; background: #e8f0f6; border-top: 1px solid #c6d3dd; }
 tr.clickable:hover td { background: #eef6ff; cursor: pointer; }

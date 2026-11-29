@@ -695,7 +695,7 @@ pub fn analysis_customer_items(conn: &Connection, customer: &str) -> Result<Vec<
          sum(CASE WHEN h.REFDATE>=?3 AND h.REFDATE<=?4 THEN o.SHPQTY ELSE 0 END) AS les, \
          sum(CASE WHEN h.REFDATE>=?5 AND h.REFDATE<=?6 THEN o.ORDQTY ELSE 0 END) AS cmo, \
          sum(CASE WHEN h.REFDATE>=?5 AND h.REFDATE<=?6 THEN o.SHPQTY ELSE 0 END) AS cms \
-         FROM orditm o JOIN ordhdr h ON o.REFNO=h.REFNO \
+         FROM orditm2 o JOIN ordhdr2 h ON o.REFNO=h.REFNO \
          JOIN item i ON o.ITEM=i.ITEM \
          WHERE h.CUST LIKE ?7 \
          GROUP BY o.ITEM ORDER BY i.CATAPAGE, o.ITEM",

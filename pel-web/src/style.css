@@ -91,6 +91,9 @@ td input { width: 100%; min-width: 60px; padding: 2px 4px; }
 .summary-bar { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; background: #eef4f8; border: 1px solid #d3dfe8; border-radius: 3px; padding: 6px 10px; margin-bottom: 8px; color: #425768; }
 .summary-bar .check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .summary-bar select { padding: 2px 5px; font: inherit; }
-.cust-form { display: grid; grid-template-columns: 118px 1fr; gap: 5px 8px; align-items: center; }
-.cust-form .field { display: contents; }
-.cust-form .field > span { text-align: right; padding-right: 4px; color: #425768; white-space: nowrap; }
+.form-section { margin-bottom: 10px; }
+.form-section h4 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #526273; border-bottom: 1px solid #dde5eb; padding-bottom: 3px; }
+.form-grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 6px 8px; }
+.form-grid .field { display: flex; }
+.form-grid .field > span { color: #526273; white-space: nowrap; }
+.form-grid .field input, .form-grid .field textarea { width: 100%; }

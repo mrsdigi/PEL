@@ -84,16 +84,23 @@ function DataTable({ rows, columns, onRowClick, empty, footer }: {
   )
 }
 
-function Field({ label, value, onChange, type = 'text', disabled }: {
-  label: string; value: any; onChange?: (v: string) => void; type?: string; disabled?: boolean
+function Field({ label, value, onChange, type = 'text', disabled, span }: {
+  label: string; value: any; onChange?: (v: string) => void; type?: string; disabled?: boolean; span?: number
 }) {
   return (
-    <label className="field">
-      <span>{label}</span>
+    <label className="field" style={span ? { gridColumn: `span ${span}` } : undefined}>
+      {label && <span>{label}</span>}
       <input type={type} value={value ?? ''} disabled={disabled}
         onChange={e => onChange?.(e.target.value)} />
     </label>
   )
+}
+
+function FormSection({ title, children }: { title: string; children: React.ReactNode }) {
+  return <div className="form-section">
+    <h4>{title}</h4>
+    <div className="form-grid">{children}</div>
+  </div>
 }
 
 function sixMonthsAgo(): string {
@@ -143,26 +150,34 @@ function Customers() {
       {sel && <div className="detail-pane">
         <div className="detail-title"><h3>Customer: {sel.cust}</h3>
           <button onClick={() => setSel(null)}>Close</button></div>
-        <div className="cust-form">
-          <Field label="Customer Code" value={sel.cust} disabled />
-          <Field label="Name" value={sel.name} disabled />
-          <Field label="Billing Address" value={sel.sold_addr1} disabled />
-          <Field label="" value={sel.sold_addr2} disabled />
-          <Field label="" value={sel.sold_addr3} disabled />
-          <Field label="Postal Code" value={sel.sold_pcode} disabled />
-          <Field label="Ship To Address" value={sel.ship_addr1} disabled />
-          <Field label="" value={sel.ship_addr2} disabled />
-          <Field label="" value={sel.ship_addr3} disabled />
-          <Field label="Postal Code" value={sel.ship_pcode} disabled />
-          <Field label="Contact 1" value={sel.contact1} disabled />
-          <Field label="Phone" value={sel.phone1} disabled />
-          <Field label="Fax" value={sel.fax} disabled />
-          <Field label="eMail Address" value={sel.email} disabled />
-          <Field label="Contact 2" value={sel.contact2} disabled />
-          <Field label="Phone" value={sel.phone2} disabled />
-          <Field label="Comment" value={sel.comment1} disabled />
-          <Field label="" value={sel.comment2} disabled />
-        </div>
+        <FormSection title="Customer">
+          <Field label="Customer Code" value={sel.cust} span={3} disabled />
+          <Field label="Name" value={sel.name} span={9} disabled />
+        </FormSection>
+        <FormSection title="Billing Address">
+          <Field label="" value={sel.sold_addr1} span={12} disabled />
+          <Field label="" value={sel.sold_addr2} span={12} disabled />
+          <Field label="" value={sel.sold_addr3} span={12} disabled />
+          <Field label="Postal Code" value={sel.sold_pcode} span={4} disabled />
+        </FormSection>
+        <FormSection title="Ship To Address">
+          <Field label="" value={sel.ship_addr1} span={12} disabled />
+          <Field label="" value={sel.ship_addr2} span={12} disabled />
+          <Field label="" value={sel.ship_addr3} span={12} disabled />
+          <Field label="Postal Code" value={sel.ship_pcode} span={4} disabled />
+        </FormSection>
+        <FormSection title="Contacts">
+          <Field label="Contact 1" value={sel.contact1} span={6} disabled />
+          <Field label="Phone" value={sel.phone1} span={3} disabled />
+          <Field label="Fax" value={sel.fax} span={3} disabled />
+          <Field label="eMail Address" value={sel.email} span={9} disabled />
+          <Field label="Contact 2" value={sel.contact2} span={6} disabled />
+          <Field label="Phone" value={sel.phone2} span={3} disabled />
+        </FormSection>
+        <FormSection title="Comments">
+          <Field label="" value={sel.comment1} span={12} disabled />
+          <Field label="" value={sel.comment2} span={12} disabled />
+        </FormSection>
       </div>}
     </div>
     {msg && <div className="msg">{msg}</div>}
@@ -197,34 +212,42 @@ function Items() {
       {sel && <div className="detail-pane">
         <div className="detail-title"><h3>Item: {sel.item}</h3>
           <button onClick={() => setSel(null)}>Close</button></div>
-        <div className="cust-form">
-          <Field label="Item Code" value={sel.item} disabled />
-          <Field label="Status" value={sel.status} disabled />
-          <Field label="Product Line" value={sel.prodline} disabled />
-          <Field label="Description" value={sel.descrip} disabled />
-          <Field label="Bar Code" value={sel.barcode} disabled />
-          <Field label="" value={sel.barcode2} disabled />
-          <Field label="Catalog Page No." value={sel.catapage} disabled />
-          <Field label="Catagory" value={sel.catagory} disabled />
-          <Field label="Price" value={sel.price} disabled />
-          <Field label="Bulk Disc" value={sel.weight} disabled />
-          <Field label="On Hand Qty" value={sel.ohqty} disabled />
-          <Field label="Min Order Qty" value={sel.minqty} disabled />
-          <Field label="Back Order Qty" value={sel.boqty} disabled />
-          <Field label="Case Pack" value={sel.casepack} disabled />
-          <Field label="Display Qty" value={sel.dispqty} disabled />
-          <Field label="ETA 1" value={sel.etarr1} disabled />
-          <Field label="ETA 1 Qty" value={sel.etqty1} disabled />
-          <Field label="ETA 1 Date" value={sel.etadate} disabled />
-          <Field label="ETA 2" value={sel.etarr2} disabled />
-          <Field label="ETA 2 Qty" value={sel.etqty2} disabled />
-          <Field label="Carton Meas." value={mea(sel.gctnlen, sel.gctnwid, sel.gctnhgh, sel.gctnwt)} disabled />
-          <Field label="Inner Meas." value={mea(sel.innlen, sel.innwid, sel.innhgh, sel.innwt)} disabled />
-          <Field label="Item Meas." value={mea(sel.itemlen, sel.itemwid, sel.itemhgh, sel.itemwt)} disabled />
-          <Field label="Comment" value={sel.comment1} disabled />
-          <Field label="" value={sel.comment2} disabled />
-          <Field label="" value={sel.comment3} disabled />
-        </div>
+        <FormSection title="Identity">
+          <Field label="Item Code" value={sel.item} span={3} disabled />
+          <Field label="Status" value={sel.status} span={2} disabled />
+          <Field label="Product Line" value={sel.prodline} span={3} disabled />
+          <Field label="Catagory" value={sel.catagory} span={4} disabled />
+          <Field label="Description" value={sel.descrip} span={12} disabled />
+          <Field label="Bar Code" value={sel.barcode} span={4} disabled />
+          <Field label="Bar Code 2" value={sel.barcode2} span={4} disabled />
+          <Field label="Catalog Page No." value={sel.catapage} span={4} disabled />
+        </FormSection>
+        <FormSection title="Pricing & Stock">
+          <Field label="Price" value={sel.price} span={3} disabled />
+          <Field label="Bulk Disc" value={sel.weight} span={3} disabled />
+          <Field label="Case Pack" value={sel.casepack} span={3} disabled />
+          <Field label="Display Qty" value={sel.dispqty} span={3} disabled />
+          <Field label="On Hand Qty" value={sel.ohqty} span={3} disabled />
+          <Field label="Back Order Qty" value={sel.boqty} span={3} disabled />
+          <Field label="Min Order Qty" value={sel.minqty} span={3} disabled />
+        </FormSection>
+        <FormSection title="ETA">
+          <Field label="ETA 1" value={sel.etarr1} span={3} disabled />
+          <Field label="ETA 1 Qty" value={sel.etqty1} span={3} disabled />
+          <Field label="ETA 1 Date" value={sel.etadate} span={6} disabled />
+          <Field label="ETA 2" value={sel.etarr2} span={3} disabled />
+          <Field label="ETA 2 Qty" value={sel.etqty2} span={3} disabled />
+        </FormSection>
+        <FormSection title="Measurements">
+          <Field label="Carton Meas." value={mea(sel.gctnlen, sel.gctnwid, sel.gctnhgh, sel.gctnwt)} span={6} disabled />
+          <Field label="Inner Meas." value={mea(sel.innlen, sel.innwid, sel.innhgh, sel.innwt)} span={6} disabled />
+          <Field label="Item Meas." value={mea(sel.itemlen, sel.itemwid, sel.itemhgh, sel.itemwt)} span={6} disabled />
+        </FormSection>
+        <FormSection title="Comments">
+          <Field label="" value={sel.comment1} span={12} disabled />
+          <Field label="" value={sel.comment2} span={12} disabled />
+          <Field label="" value={sel.comment3} span={12} disabled />
+        </FormSection>
       </div>}
     </div>
     {msg && <div className="msg">{msg}</div>}
@@ -248,19 +271,23 @@ function OrderDetail({ no }: { no: string }) {
   const gst = r2(subtotal * gstRate)
   const total = r2(subtotal + gst)
   return <>
-    <div className="cust-form">
-      <Field label="Order Ref No." value={h.refno} disabled />
-      <Field label="Order Date" value={h.refdate} disabled />
-      <Field label="Customer Code" value={h.cust} disabled />
-      <Field label="" value={h.cname} disabled />
-      <Field label="Cust Order No." value={h.cordno} disabled />
-      <Field label="Exp Shp Date" value={h.shpdate} disabled />
-      <Field label="Last Shp Date" value={h.lstdte} disabled />
-      <Field label="Payment Terms" value={h.cterm} disabled />
-      <Field label="F.O.B." value={h.cfob} disabled />
-      <Field label="Ship Via" value={h.cship} disabled />
-      <Field label="Remark" value={h.comment1} disabled />
-    </div>
+    <FormSection title="Order">
+      <Field label="Order Ref No." value={h.refno} span={3} disabled />
+      <Field label="Order Date" value={h.refdate} span={3} disabled />
+      <Field label="Cust Order No." value={h.cordno} span={6} disabled />
+      <Field label="Customer Code" value={h.cust} span={3} disabled />
+      <Field label="Name" value={h.cname} span={6} disabled />
+    </FormSection>
+    <FormSection title="Shipping">
+      <Field label="Ship Via" value={h.cship} span={6} disabled />
+      <Field label="Exp Shp Date" value={h.shpdate} span={3} disabled />
+      <Field label="Last Shp Date" value={h.lstdte} span={3} disabled />
+      <Field label="Payment Terms" value={h.cterm} span={6} disabled />
+      <Field label="F.O.B." value={h.cfob} span={6} disabled />
+    </FormSection>
+    <FormSection title="Remark">
+      <Field label="" value={h.comment1} span={12} disabled />
+    </FormSection>
     <h4>Lines</h4>
     <div className="table-wrap order-lines">
       <table><colgroup><col style={{ width: '20%' }} /><col style={{ width: '9%' }} /><col style={{ width: '9%' }} /><col style={{ width: '9%' }} /><col style={{ width: '30%' }} /><col style={{ width: '11%' }} /><col style={{ width: '12%' }} /></colgroup>
@@ -268,7 +295,7 @@ function OrderDetail({ no }: { no: string }) {
         <tbody>{lines.map((l: any, i: number) => <tr key={i}>
           <td title={l.item}>{l.item}</td>
           <td style={{ textAlign: 'right' }}>{l.ordqty}</td>
-          <td style={{ textAlign: 'right' }}>{l.shipqty}</td>
+          <td style={{ textAlign: 'right' }}>{l['shpqty']}</td>
           <td style={{ textAlign: 'right' }}>{l.boqty}</td>
           <td title={l.descrip}>{l.descrip}</td>
           <td style={{ textAlign: 'right' }}>{money(l.price)}</td>

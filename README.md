@@ -64,12 +64,13 @@ back orders, totals, analysis and A/R aging.
   prior-year columns, `** ALL **` totals row.
 - A/R aging with aging buckets, balance forward, post-dated cheques and comments.
 - A/R history (invoices + payments).
-- Sales-order JSON documents: list, open, edit, save with `.BAK` rotation.
-- Settings (SMTP configuration).
+- Sales orders are kept in a **separate local database** (`~/.pel/sales-orders.sqlite`),
+  never in the head-office `.sdb` files; they can be exported as JSON documents.
+- Settings (SQL logging flag; no SMTP settings are stored).
 
 ## Remaining work
 
-- SMTP sending (settings are stored, actual send is not wired).
+- Email sending (no SMTP settings stored; can be added later via the OS mail client).
 - Printable report stylesheets / direct printing.
 - Configurable column visibility/width persistence in the UI (`settings.columns`
   is present in the config model but not yet exposed).

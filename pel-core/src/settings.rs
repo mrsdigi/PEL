@@ -13,22 +13,10 @@ pub struct Settings {
     #[serde(default)]
     pub recent_databases: Vec<String>,
     pub log_statements: bool,
-    pub smtp: SmtpSettings,
     /// Per-form column configuration: form name -> column -> visible/width.
     pub columns: BTreeMap<String, BTreeMap<String, ColumnSetting>>,
     /// Last selected page for tabbed forms.
     pub tabs: BTreeMap<String, String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct SmtpSettings {
-    pub host: String,
-    pub port: u16,
-    pub user: String,
-    pub password: String,
-    pub from: String,
-    pub use_tls: bool,
-    pub message: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -43,7 +31,6 @@ impl Default for Settings {
             last_database: String::new(),
             recent_databases: Vec::new(),
             log_statements: false,
-            smtp: SmtpSettings { port: 25, ..Default::default() },
             columns: BTreeMap::new(),
             tabs: BTreeMap::new(),
         }

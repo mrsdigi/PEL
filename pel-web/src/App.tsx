@@ -610,48 +610,89 @@ function History() {
 }
 
 function SalesOrders() {
-  const [dir, setDir] = useState('.')
-  const [files, setFiles] = useState<Row[]>([])
+  const [rows, setRows] = useState<Row[]>([])
+  const [sel, setSel] = useState<Row | null>(null)
   const [doc, setDoc] = useState<any>(null)
-  const [path, setPath] = useState('')
+  const [name, setName] = useState('')
   const [msg, setMsg] = useState('')
-  const list = () => api('/sales-orders?dir=' + encodeURIComponent(dir)).then(setFiles).catch(e => setMsg(String(e)))
-  const open = (p: string) => api('/sales-orders/open?path=' + encodeURIComponent(p)).then(d => { setDoc(d); setPath(p) }).catch(e => setMsg(String(e)))
-  const save = async () => {
-    try { await api('/sales-orders/save', { method: 'POST', body: JSON.stringify({ path, doc }) }); setMsg('Saved') }
-    catch (e) { setMsg(String(e)) }
+  const list = () => api<Row[]>('/sales-orders').then(setRows).catch(e => setMsg(String(e)))
+  useEffect(() => { list() }, [])
+  const open = (r: Row) => api<any>('/sales-orders/' + r.id)
+    .then(d => { setSel(r); setName(d.name); setDoc(d.doc); setMsg('') })
+    .catch(e => setMsg(String(e)))
+  const create = async () => {
+    try {
+      const created: any = await api('/sales-orders', {
+        method: 'POST', body: JSON.stringify({ name: 'New sales order' }),
+      })
+      await list()
+      setSel({ id: created.id, name: 'New sales order' })
+      setName('New sales order')
+      setDoc((await api<any>('/sales-orders/' + created.id)).doc)
+    } catch (e) { setMsg(String(e)) }
   }
-  return <div><h2>Sales orders (JSON documents)</h2>
-    <div className="filters"><label className="field"><span>Directory</span><input value={dir} onChange={e => setDir(e.target.value)} /></label></div>
-    <div className="toolbar"><button onClick={list}>List files</button></div>
-    <DataTable rows={files} columns={[{ key: 'name', title: 'File' }, { key: 'path', title: 'Path' }]}
-      onRowClick={r => open(r.path)} empty="No JSON sales-order files in this directory." />
-    {doc && <div className="detail"><h3>{path}</h3>
-      <div className="grid">
-        <Field label="Order no" value={doc.hdr?.SONO} onChange={v => setDoc({ ...doc, hdr: { ...doc.hdr, SONO: v } })} />
-        <Field label="Order date" value={doc.hdr?.SODATE} onChange={v => setDoc({ ...doc, hdr: { ...doc.hdr, SODATE: v } })} />
-        <Field label="Customer" value={doc.hdr?.CUST} onChange={v => setDoc({ ...doc, hdr: { ...doc.hdr, CUST: v } })} />
-        <Field label="Name" value={doc.hdr?.CNAME} onChange={v => setDoc({ ...doc, hdr: { ...doc.hdr, CNAME: v } })} />
-        <Field label="Cust order no" value={doc.hdr?.CORDNO} onChange={v => setDoc({ ...doc, hdr: { ...doc.hdr, CORDNO: v } })} />
-        <Field label="Ship date" value={doc.hdr?.CSHIP} onChange={v => setDoc({ ...doc, hdr: { ...doc.hdr, CSHIP: v } })} />
-        <Field label="FOB" value={doc.hdr?.CFOB} onChange={v => setDoc({ ...doc, hdr: { ...doc.hdr, CFOB: v } })} />
+  const save = async () => {
+    if (!sel) return
+    try {
+      await api('/sales-orders/' + sel.id, { method: 'PUT', body: JSON.stringify({ name, doc }) })
+      setMsg('Saved'); list()
+    } catch (e) { setMsg(String(e)) }
+  }
+  const del = async () => {
+    if (!sel || !confirm(`Delete sales order "${name}"?`)) return
+    await api('/sales-orders/' + sel.id, { method: 'DELETE' })
+    setSel(null); setDoc(null); list()
+  }
+  const setHeader = (k: string, v: string) => setDoc({ ...doc, hdr: { ...doc.hdr, [k]: v } })
+  const setItem = (i: number, patch: Row) => {
+    const items = [...(doc.itm || [])]
+    items[i] = { ...items[i], ...patch }
+    setDoc({ ...doc, itm: items })
+  }
+  return <div className="page-full"><h2>Sales orders</h2>
+    <div className="toolbar"><button onClick={create}>New sales order</button></div>
+    <div className="master-detail">
+      <div className="list-pane">
+        <DataTable rows={rows} columns={[
+          { key: 'name', title: 'Name', width: '200px' }, { key: 'cust', title: 'Customer', width: '100px' },
+          { key: 'cname', title: 'Name', width: '220px' }, { key: 'items', title: 'Items', width: '70px', align: 'right', format: 'int' },
+          { key: 'updated_at', title: 'Updated', width: '150px' }]}
+          onRowClick={open} empty="No sales orders yet — create one with 'New sales order'." />
       </div>
-      <label className="field"><span>Remark</span><textarea value={doc.hdr?.REMARK || ''}
-        onChange={e => setDoc({ ...doc, hdr: { ...doc.hdr, REMARK: e.target.value } })} /></label>
-      <h4>Items</h4>
-      <div className="table-wrap"><table><thead><tr><th>Item</th><th>Description</th><th>Qty</th><th>Price</th><th>Vol disc</th><th>Sub</th><th></th></tr></thead>
-        <tbody>{(doc.itm || []).map((l: any, i: number) => <tr key={i}>
-          <td><input value={l.ITEM} onChange={e => { const n = [...doc.itm]; n[i] = { ...l, ITEM: e.target.value }; setDoc({ ...doc, itm: n }) }} /></td>
-          <td><input value={l.DESCRIP} onChange={e => { const n = [...doc.itm]; n[i] = { ...l, DESCRIP: e.target.value }; setDoc({ ...doc, itm: n }) }} /></td>
-          <td><input type="number" value={l.ORDQTY} onChange={e => { const n = [...doc.itm]; n[i] = { ...l, ORDQTY: +e.target.value }; setDoc({ ...doc, itm: n }) }} /></td>
-          <td><input type="number" step="0.01" value={l.PRICE} onChange={e => { const n = [...doc.itm]; n[i] = { ...l, PRICE: +e.target.value }; setDoc({ ...doc, itm: n }) }} /></td>
-          <td><input type="number" step="0.01" value={l.VOLDISC} onChange={e => { const n = [...doc.itm]; n[i] = { ...l, VOLDISC: +e.target.value }; setDoc({ ...doc, itm: n }) }} /></td>
-          <td>{money(l.SUB)}</td>
-          <td><button onClick={() => setDoc({ ...doc, itm: doc.itm.filter((_: any, j: number) => j !== i) })}>×</button></td>
-        </tr>)}</tbody></table></div>
-      <div className="toolbar"><button onClick={() => setDoc({ ...doc, itm: [...(doc.itm || []), { ITEM: '', DESCRIP: '', REMARK: '', ORDQTY: 0, PRICE: 0, VOLDISC: 0, SUB: 0 }] })}>Add item</button>
-        <button onClick={save}>Save</button></div>
-    </div>}
+      {sel && doc && <div className="detail-pane wide">
+        <div className="detail-title"><h3>{name}</h3>
+          <button onClick={() => setSel(null)}>Close</button></div>
+        <label className="field"><span>Name</span><input value={name} onChange={e => setName(e.target.value)} /></label>
+        <div className="grid">
+          <Field label="Order no" value={doc.hdr?.SONO} onChange={v => setHeader('SONO', v)} />
+          <Field label="Order date" value={doc.hdr?.SODATE} onChange={v => setHeader('SODATE', v)} />
+          <Field label="Customer" value={doc.hdr?.CUST} onChange={v => setHeader('CUST', v)} />
+          <Field label="Name" value={doc.hdr?.CNAME} onChange={v => setHeader('CNAME', v)} />
+          <Field label="Cust order no" value={doc.hdr?.CORDNO} onChange={v => setHeader('CORDNO', v)} />
+          <Field label="Ship date" value={doc.hdr?.CSHIP} onChange={v => setHeader('CSHIP', v)} />
+          <Field label="FOB" value={doc.hdr?.CFOB} onChange={v => setHeader('CFOB', v)} />
+        </div>
+        <label className="field"><span>Remark</span><textarea value={doc.hdr?.REMARK || ''}
+          onChange={e => setHeader('REMARK', e.target.value)} /></label>
+        <h4>Items</h4>
+        <div className="table-wrap"><table><thead><tr><th>Item</th><th>Description</th><th>Qty</th><th>Price</th><th>Vol disc</th><th>Sub</th><th></th></tr></thead>
+          <tbody>{(doc.itm || []).map((l: any, i: number) => <tr key={i}>
+            <td><input value={l.ITEM} onChange={e => setItem(i, { ITEM: e.target.value })} /></td>
+            <td><input value={l.DESCRIP} onChange={e => setItem(i, { DESCRIP: e.target.value })} /></td>
+            <td><input type="number" value={l.ORDQTY} onChange={e => setItem(i, { ORDQTY: +e.target.value })} /></td>
+            <td><input type="number" step="0.01" value={l.PRICE} onChange={e => setItem(i, { PRICE: +e.target.value })} /></td>
+            <td><input type="number" step="0.01" value={l.VOLDISC} onChange={e => setItem(i, { VOLDISC: +e.target.value })} /></td>
+            <td>{money(l.SUB)}</td>
+            <td><button onClick={() => setDoc({ ...doc, itm: doc.itm.filter((_: any, j: number) => j !== i) })}>×</button></td>
+          </tr>)}</tbody></table></div>
+        <div className="toolbar">
+          <button onClick={() => setDoc({ ...doc, itm: [...(doc.itm || []), { ITEM: '', DESCRIP: '', REMARK: '', ORDQTY: 0, PRICE: 0, VOLDISC: 0, SUB: 0 }] })}>Add item</button>
+          <button onClick={save}>Save</button>
+          <a href={`/api/sales-orders/${sel.id}/export`} download>Export JSON</a>
+          <button onClick={del}>Delete</button>
+        </div>
+      </div>}
+    </div>
     {msg && <div className="msg">{msg}</div>}
   </div>
 }
@@ -661,18 +702,14 @@ function SettingsPage() {
   const [msg, setMsg] = useState('')
   useEffect(() => { api('/settings').then(setS) }, [])
   if (!s) return <div>Loading…</div>
-  const smtp = s.smtp || {}
   const save = async () => {
     try { await api('/settings', { method: 'PUT', body: JSON.stringify(s) }); setMsg('Saved') }
     catch (e) { setMsg(String(e)) }
   }
-  return <div><h2>Settings</h2><div className="grid">
-    <Field label="SMTP host" value={smtp.host} onChange={v => setS({ ...s, smtp: { ...smtp, host: v } })} />
-    <Field label="Port" type="number" value={smtp.port} onChange={v => setS({ ...s, smtp: { ...smtp, port: +v } })} />
-    <Field label="User" value={smtp.user} onChange={v => setS({ ...s, smtp: { ...smtp, user: v } })} />
-    <Field label="Password" type="password" value={smtp.password} onChange={v => setS({ ...s, smtp: { ...smtp, password: v } })} />
-    <Field label="From" value={smtp.from} onChange={v => setS({ ...s, smtp: { ...smtp, from: v } })} />
-  </div>
+  return <div><h2>Settings</h2>
+    <p className="note">Sales orders are stored in a local database and exported as JSON. No SMTP settings are kept.</p>
+    <label className="check"><input type="checkbox" checked={!!s.log_statements}
+      onChange={e => setS({ ...s, log_statements: e.target.checked })} /> Log SQL statements</label>
     <div className="toolbar"><button onClick={save}>Save</button></div>
     {msg && <div className="msg">{msg}</div>}
   </div>

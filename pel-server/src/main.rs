@@ -12,6 +12,7 @@ use pel_core::db::Database;
 use pel_core::logic::{aging_report, ar_history};
 use pel_core::models::{RefOrderHeader, RefOrderLine, SalesOrderDoc};
 use pel_core::repo::{self, ListFilter};
+use pel_core::sales_order_db::SalesOrderStore;
 use pel_core::settings::{default_config_path, Settings};
 use pel_core::Result;
 use serde_json::{json, Value};
@@ -19,6 +20,7 @@ use serde_json::{json, Value};
 struct AppState {
     db: Mutex<Option<Database>>,
     settings: Mutex<Settings>,
+    sales: Mutex<SalesOrderStore>,
     config_path: PathBuf,
 }
 
@@ -142,9 +144,11 @@ async fn main() -> anyhow::Result<()> {
 
     let config_path = default_config_path();
     let settings = Settings::load(&config_path)?;
+    let sales = SalesOrderStore::open()?;
     let state = Arc::new(AppState {
         db: Mutex::new(None),
         settings: Mutex::new(settings),
+        sales: Mutex::new(sales),
         config_path,
     });
 
@@ -172,9 +176,9 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/ar/history", get(ar_history_handler))
         .route("/api/settings", get(get_settings).put(put_settings))
         .route("/api/export", get(export_csv))
-        .route("/api/sales-orders", get(list_sales_orders))
-        .route("/api/sales-orders/open", get(open_sales_order))
-        .route("/api/sales-orders/save", post(save_sales_order))
+        .route("/api/sales-orders", get(sales_list).post(sales_create))
+        .route("/api/sales-orders/{id}", get(sales_get).put(sales_put).delete(sales_delete))
+        .route("/api/sales-orders/{id}/export", get(sales_export))
         .with_state(state.clone());
 
     let app = Router::new()
@@ -457,49 +461,49 @@ async fn export_csv(State(s): State<Arc<AppState>>, Query(q): Query<HashMap<Stri
     Ok(resp)
 }
 
-async fn list_sales_orders(Query(q): Query<HashMap<String, String>>) -> ApiResult<Json<Value>> {
-    let dir = q.get("dir").cloned().unwrap_or_else(|| ".".into());
-    let mut files: Vec<Value> = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        for e in entries.flatten() {
-            let p = e.path();
-            if p.extension().and_then(|s| s.to_str()) == Some("sdb") {
-                if let Ok(text) = std::fs::read_to_string(&p) {
-                    if text.trim_start().starts_with('{') {
-                        files.push(json!({ "path": p.to_string_lossy(), "name": p.file_name().unwrap_or_default().to_string_lossy() }));
-                    }
-                }
-            }
-        }
-    }
-    files.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
-    Ok(Json(json!(files)))
+async fn sales_list(State(s): State<Arc<AppState>>) -> ApiResult<Json<Value>> {
+    let rows = s.sales.lock().unwrap().list()?;
+    Ok(as_json(rows))
 }
 
-async fn open_sales_order(Query(q): Query<HashMap<String, String>>) -> ApiResult<Json<Value>> {
-    let path = q.get("path").cloned()
-        .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "path is required".into()))?;
-    let text = std::fs::read_to_string(&path)
-        .map_err(|e| ApiError(StatusCode::BAD_REQUEST, e.to_string()))?;
-    let doc: SalesOrderDoc = serde_json::from_str(&text)
-        .map_err(|e| ApiError(StatusCode::BAD_REQUEST, e.to_string()))?;
-    Ok(Json(serde_json::to_value(doc).unwrap_or_default()))
+async fn sales_get(State(s): State<Arc<AppState>>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    let got = s.sales.lock().unwrap().get(id)?;
+    got.map(|(name, doc)| as_json(json!({ "name": name, "doc": doc })))
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, format!("sales order {}", id)))
 }
 
-async fn save_sales_order(Json(body): Json<Value>) -> ApiResult<Json<Value>> {
-    let path = body.get("path").and_then(|v| v.as_str())
-        .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "path is required".into()))?;
+async fn sales_create(State(s): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Json<Value>> {
+    let name = body.get("name").and_then(|v| v.as_str()).unwrap_or("Sales order").to_string();
+    let doc: SalesOrderDoc = match body.get("doc") {
+        Some(v) => json_body(v.clone())?,
+        None => SalesOrderDoc::default(),
+    };
+    let id = s.sales.lock().unwrap().create(&name, &doc)?;
+    Ok(Json(json!({ "id": id })))
+}
+
+async fn sales_put(State(s): State<Arc<AppState>>, Path(id): Path<i64>, Json(body): Json<Value>) -> ApiResult<Json<Value>> {
+    let name = body.get("name").and_then(|v| v.as_str()).unwrap_or("Sales order").to_string();
     let doc: SalesOrderDoc = json_body(body.get("doc").cloned().unwrap_or(body.clone()))?;
-    let p = PathBuf::from(path);
-    if p.exists() {
-        let mut bak = p.clone();
-        bak.set_extension("BAK");
-        let _ = std::fs::remove_file(&bak);
-        std::fs::rename(&p, &bak).map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    }
-    let text = serde_json::to_string_pretty(&doc)
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    std::fs::write(&p, text)
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    s.sales.lock().unwrap().update(id, &name, &doc)?;
     Ok(Json(json!({ "ok": true })))
+}
+
+async fn sales_delete(State(s): State<Arc<AppState>>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    s.sales.lock().unwrap().delete(id)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn sales_export(State(s): State<Arc<AppState>>, Path(id): Path<i64>) -> ApiResult<Response> {
+    let (filename, text) = s.sales.lock().unwrap().export_json(id)?;
+    let mut resp = text.into_response();
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        "application/json; charset=utf-8".parse().unwrap(),
+    );
+    resp.headers_mut().insert(
+        header::CONTENT_DISPOSITION,
+        format!("attachment; filename=\"{}\"", filename).parse().unwrap(),
+    );
+    Ok(resp)
 }

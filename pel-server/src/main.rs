@@ -13,13 +13,13 @@ use pel_core::logic::{aging_report, ar_history};
 use pel_core::models::{RefOrderHeader, RefOrderLine, SalesOrderDoc};
 use pel_core::repo::{self, ListFilter};
 use pel_core::sales_order_db::SalesOrderStore;
-use pel_core::settings::{default_config_path, Settings};
+use pel_core::settings::{default_config_path, RecentDatabases};
 use pel_core::Result;
 use serde_json::{json, Value};
 
 struct AppState {
     db: Mutex<Option<Database>>,
-    settings: Mutex<Settings>,
+    settings: Mutex<RecentDatabases>,
     sales: Mutex<SalesOrderStore>,
     config_path: PathBuf,
 }
@@ -143,7 +143,7 @@ async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt().with_target(false).init();
 
     let config_path = default_config_path();
-    let settings = Settings::load(&config_path)?;
+    let settings = RecentDatabases::load(&config_path)?;
     let sales = SalesOrderStore::open()?;
     let state = Arc::new(AppState {
         db: Mutex::new(None),
@@ -174,7 +174,6 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/ar/customers", get(ar_customers))
         .route("/api/ar/aging", get(ar_aging))
         .route("/api/ar/history", get(ar_history_handler))
-        .route("/api/settings", get(get_settings).put(put_settings))
         .route("/api/export", get(export_csv))
         .route("/api/sales-orders", get(sales_list).post(sales_create))
         .route("/api/sales-orders/{id}", get(sales_get).put(sales_put).delete(sales_delete))
@@ -237,7 +236,6 @@ async fn open_db(State(s): State<Arc<AppState>>, Json(body): Json<Value>) -> Api
     *s.db.lock().unwrap() = Some(db);
     {
         let mut settings = s.settings.lock().unwrap();
-        settings.last_database = path.to_string();
         settings.remember_database(path);
         settings.save(&s.config_path)?;
     }
@@ -393,18 +391,6 @@ async fn ar_history_handler(State(s): State<Arc<AppState>>, Query(q): Query<Hash
         let payments = repo::ar_payments(&db.conn, &customer, None)?;
         Ok(ar_history(&invoices, &payments, &customer, &from))
     }).map(as_json)
-}
-
-async fn get_settings(State(s): State<Arc<AppState>>) -> Json<Value> {
-    let settings = s.settings.lock().unwrap().clone();
-    Json(serde_json::to_value(settings).unwrap_or_default())
-}
-
-async fn put_settings(State(s): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Json<Value>> {
-    let settings: Settings = json_body(body)?;
-    settings.save(&s.config_path)?;
-    *s.settings.lock().unwrap() = settings;
-    Ok(Json(json!({ "ok": true })))
 }
 
 fn to_csv(rows: &[Value]) -> String {

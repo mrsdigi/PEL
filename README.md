@@ -25,7 +25,7 @@ For development, run `npm run dev` inside `pel-web` (Vite proxies `/api` to 7878
 | Crate | Purpose |
 |---|---|
 | `pel-core` | Domain models, exact legacy schema, repositories, business rules, golden tests |
-| `pel-server` | Axum REST API, local DB session, settings, CSV export, static SPA |
+| `pel-server` | Axum REST API, local DB session, recent-file record, CSV export, static SPA |
 | `pel-cli` | `inspect` / `meta` commands for generated `.sdb` files |
 | `pel-web` | React + TypeScript single-page UI (built into `pel-web/dist`) |
 
@@ -54,7 +54,7 @@ back orders, totals, analysis and A/R aging.
 ## Implemented features
 
 - "Open database" dialog: browse local folders (drives/home/path entry) or pick a recent
-  database; open/close local `.sdb`, read `system.db.*` metadata, cross-platform JSON settings.
+  database; open/close local `.sdb`, read `system.db.*` metadata.
 - Customers and items: filtered lists, read-only detail view (Close only), CSV export.
 - Reference orders: list from `ordhdr2`, read-only detail from `ordhdr`/`orditm`
   with a lines table; API supports transactional header + lines save, delete,
@@ -66,13 +66,11 @@ back orders, totals, analysis and A/R aging.
 - A/R history (invoices + payments).
 - Sales orders are kept in a **separate local database** (`~/.pel/sales-orders.sqlite`),
   never in the head-office `.sdb` files; they can be exported as JSON documents.
-- Settings (SQL logging flag; no SMTP settings are stored).
+- There is no settings page. `~/.pel/recent.json` only remembers recently opened
+  databases for the Open dialog.
 
 ## Remaining work
 
-- Email sending (no SMTP settings stored; can be added later via the OS mail client).
+- Email sending (can be added later via the OS mail client).
 - Printable report stylesheets / direct printing.
-- Configurable column visibility/width persistence in the UI (`settings.columns`
-  is present in the config model but not yet exposed).
 - Customer/item picker dialogs; the UI currently uses code text fields.
-- SQL statement logging toggle (`settings.log_statements`) in the UI.

@@ -697,24 +697,6 @@ function SalesOrders() {
   </div>
 }
 
-function SettingsPage() {
-  const [s, setS] = useState<any>(null)
-  const [msg, setMsg] = useState('')
-  useEffect(() => { api('/settings').then(setS) }, [])
-  if (!s) return <div>Loading…</div>
-  const save = async () => {
-    try { await api('/settings', { method: 'PUT', body: JSON.stringify(s) }); setMsg('Saved') }
-    catch (e) { setMsg(String(e)) }
-  }
-  return <div><h2>Settings</h2>
-    <p className="note">Sales orders are stored in a local database and exported as JSON. No SMTP settings are kept.</p>
-    <label className="check"><input type="checkbox" checked={!!s.log_statements}
-      onChange={e => setS({ ...s, log_statements: e.target.checked })} /> Log SQL statements</label>
-    <div className="toolbar"><button onClick={save}>Save</button></div>
-    {msg && <div className="msg">{msg}</div>}
-  </div>
-}
-
 function OpenDbDialog({ onOpen, onClose }: { onOpen: (p: string) => void; onClose: () => void }) {
   const [view, setView] = useState<any>(null)
   const [path, setPath] = useState('')
@@ -774,7 +756,6 @@ export default function App() {
     { group: 'List', items: [{ id: 'order-items', label: 'Order items' }, { id: 'back-orders', label: 'Back orders' }] },
     { group: 'Report', items: [{ id: 'analysis', label: 'Order analysis' }, { id: 'aging', label: 'A/R aging' }, { id: 'history', label: 'A/R history' }] },
     { group: 'Sales', items: [{ id: 'sales', label: 'Sales orders (JSON)' }] },
-    { group: 'Settings', items: [{ id: 'settings', label: 'Settings' }] },
   ]
   return <div className="app">
     <header>
@@ -799,7 +780,6 @@ export default function App() {
       {page === 'aging' && <Aging />}
       {page === 'history' && <History />}
       {page === 'sales' && <SalesOrders />}
-      {page === 'settings' && <SettingsPage />}
     </main>
     {dialog && <OpenDbDialog onClose={() => setDialog(false)}
       onOpen={p => { setPath(p); setDialog(false); open(p) }} />}

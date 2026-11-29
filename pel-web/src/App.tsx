@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { api, csvUrl } from './api'
+import { api, downloadCsv, printTarget } from './api'
 
 type Row = Record<string, any>
 type Column = { key: string; title: string; width?: string; align?: 'right' | 'left'; format?: 'int'; group?: string }
@@ -133,23 +133,25 @@ function Customers() {
   const [msg, setMsg] = useState('')
   const load = (f: Row = {}) => api('/customers?' + new URLSearchParams(f)).then(setRows).catch(e => setMsg(String(e)))
   useEffect(() => { load() }, [])
+  const listColumns: Column[] = [
+    { key: 'cust', title: 'Code', width: '100px' }, { key: 'name', title: 'Name', width: '260px' },
+    { key: 'phone1', title: 'Phone', width: '150px' }, { key: 'fax', title: 'Fax', width: '150px' },
+    { key: 'contact1', title: 'Contact', width: '160px' }]
   return <div className="page-full">
     <h2>Customers</h2>
     <div className="search-row">
       <Filters fields={[{ key: 'code', label: 'Code' }, { key: 'name', label: 'Name' }, { key: 'phone', label: 'Phone' }]} onChange={load} />
       <div className="toolbar"><button onClick={() => load()}>Find</button>
-        <a href={csvUrl('kind=customers')} target="_blank">CSV</a></div>
+        <button onClick={() => downloadCsv('customers.csv', rows, listColumns)}>CSV</button><button onClick={() => printTarget('list')}>Print</button></div>
     </div>
     <div className="master-detail">
       <div className="list-pane">
-        <DataTable rows={rows} columns={[
-          { key: 'cust', title: 'Code', width: '100px' }, { key: 'name', title: 'Name', width: '260px' },
-          { key: 'phone1', title: 'Phone', width: '150px' }, { key: 'fax', title: 'Fax', width: '150px' },
-          { key: 'contact1', title: 'Contact', width: '160px' }]} onRowClick={r => setSel({ ...r })} />
+        <DataTable rows={rows} columns={listColumns} onRowClick={r => setSel({ ...r })} />
       </div>
       {sel && <div className="detail-pane">
         <div className="detail-title"><h3>Customer: {sel.cust}</h3>
-          <button onClick={() => setSel(null)}>Close</button></div>
+          <span><button onClick={() => printTarget('detail')}>Print</button>
+          <button onClick={() => setSel(null)}>Close</button></span></div>
         <FormSection title="Customer">
           <Field label="Customer Code" value={sel.cust} span={3} disabled />
           <Field label="Name" value={sel.name} span={9} disabled />
@@ -191,27 +193,28 @@ function Items() {
   const load = (f: Row = {}) => api('/items?' + new URLSearchParams(f)).then(setRows).catch(e => setMsg(String(e)))
   useEffect(() => { load() }, [])
   const mea = (l: any, w: any, h: any, wt: any) => `(${l} x ${w} x ${h})  Wt:${wt}`
+  const listColumns: Column[] = [
+    { key: 'item', title: 'Code', width: '110px' }, { key: 'status', title: 'Status', width: '60px' },
+    { key: 'descrip', title: 'Description', width: '320px' },
+    { key: 'price', title: 'Price', width: '90px', align: 'right' }, { key: 'ohqty', title: 'On hand', width: '80px', align: 'right', format: 'int' },
+    { key: 'boqty', title: 'B/O', width: '70px', align: 'right', format: 'int' },
+    { key: 'etqty1', title: 'ETA Qty', width: '75px', align: 'right', format: 'int' },
+    { key: 'etarr1', title: 'ETA 1', width: '90px' }]
   return <div className="page-full">
     <h2>Items</h2>
     <div className="search-row">
       <Filters fields={[{ key: 'code', label: 'Code' }, { key: 'name', label: 'Description' }]} onChange={load} />
       <div className="toolbar"><button onClick={() => load()}>Find</button>
-        <a href={csvUrl('kind=items')} target="_blank">CSV</a></div>
+        <button onClick={() => downloadCsv('items.csv', rows, listColumns)}>CSV</button><button onClick={() => printTarget('list')}>Print</button></div>
     </div>
     <div className="master-detail">
       <div className="list-pane">
-        <DataTable rows={rows} columns={[
-          { key: 'item', title: 'Code', width: '110px' }, { key: 'status', title: 'Status', width: '60px' },
-          { key: 'descrip', title: 'Description', width: '320px' },
-          { key: 'price', title: 'Price', width: '90px', align: 'right' }, { key: 'ohqty', title: 'On hand', width: '80px', align: 'right', format: 'int' },
-          { key: 'boqty', title: 'B/O', width: '70px', align: 'right', format: 'int' },
-          { key: 'etqty1', title: 'ETA Qty', width: '75px', align: 'right', format: 'int' },
-          { key: 'etarr1', title: 'ETA 1', width: '90px' }]}
-          onRowClick={r => setSel({ ...r })} />
+        <DataTable rows={rows} columns={listColumns} onRowClick={r => setSel({ ...r })} />
       </div>
       {sel && <div className="detail-pane">
         <div className="detail-title"><h3>Item: {sel.item}</h3>
-          <button onClick={() => setSel(null)}>Close</button></div>
+          <span><button onClick={() => printTarget('detail')}>Print</button>
+          <button onClick={() => setSel(null)}>Close</button></span></div>
         <FormSection title="Identity">
           <Field label="Item Code" value={sel.item} span={3} disabled />
           <Field label="Status" value={sel.status} span={2} disabled />
@@ -316,24 +319,25 @@ function Orders({ readOnly }: { readOnly: boolean }) {
   const [no, setNo] = useState<string | null>(null)
   const load = (f: Row = {}) => api('/orders?' + new URLSearchParams(f)).then(setRows)
   useEffect(() => { load() }, [])
+  const listColumns: Column[] = [
+    { key: 'refno', title: 'Order No', width: '110px' }, { key: 'refdate', title: 'Date', width: '110px' },
+    { key: 'cust', title: 'Customer', width: '100px' }, { key: 'cname', title: 'Name', width: '280px' },
+    { key: 'cordno', title: 'Cust order no', width: '150px' }, { key: 'shpdate', title: 'Ship date' }]
   return <div className="page-full">
     <h2>Orders</h2>
     <div className="search-row">
       <Filters fields={[{ key: 'code', label: 'Order no' }, { key: 'customer', label: 'Customer' }, { key: 'name', label: 'Name' }, { key: 'cordno', label: 'Cust order no' }]} onChange={load} />
       <div className="toolbar"><button onClick={() => load()}>Find</button>
-        <a href={csvUrl('kind=orders')} target="_blank">CSV</a></div>
+        <button onClick={() => downloadCsv('orders.csv', rows, listColumns)}>CSV</button><button onClick={() => printTarget('list')}>Print</button></div>
     </div>
     <div className="master-detail">
       <div className="list-pane">
-        <DataTable rows={rows} columns={[
-          { key: 'refno', title: 'Order No', width: '110px' }, { key: 'refdate', title: 'Date', width: '110px' },
-          { key: 'cust', title: 'Customer', width: '100px' }, { key: 'cname', title: 'Name', width: '280px' },
-          { key: 'cordno', title: 'Cust order no', width: '150px' }, { key: 'shpdate', title: 'Ship date' }]}
-          onRowClick={r => setNo(r.refno)} />
+        <DataTable rows={rows} columns={listColumns} onRowClick={r => setNo(r.refno)} />
       </div>
       {no && <div className="detail-pane">
         <div className="detail-title"><h3>Reference order {no}</h3>
-          <button onClick={() => setNo(null)}>Close</button></div>
+          <span><button onClick={() => printTarget('detail')}>Print</button>
+          <button onClick={() => setNo(null)}>Close</button></span></div>
         <OrderDetail no={no} />
       </div>}
     </div>
@@ -345,28 +349,29 @@ function OrderItems() {
   const [no, setNo] = useState<string | null>(null)
   const load = (f: Row = {}) => api('/order-items?' + new URLSearchParams(f)).then(setRows)
   useEffect(() => { load() }, [])
+  const listColumns: Column[] = [
+    { key: 'refno', title: 'Order', width: '110px' }, { key: 'refdate', title: 'Date', width: '110px' },
+    { key: 'cust', title: 'Customer', width: '90px' }, { key: 'cname', title: 'Name', width: '220px' },
+    { key: 'item', title: 'Item', width: '110px' }, { key: 'descrip', title: 'Description', width: '220px' },
+    { key: 'ordqty', title: 'Order', align: 'right', width: '70px', format: 'int' },
+    { key: 'shpqty', title: 'Shp', align: 'right', width: '70px', format: 'int' },
+    { key: 'boqty', title: 'BO', align: 'right', width: '60px', format: 'int' },
+    { key: 'price', title: 'Price', align: 'right', width: '80px' }]
   return <div className="page-full">
     <h2>Order items</h2>
     <div className="search-row">
       <Filters fields={[{ key: 'code', label: 'Order no' }, { key: 'customer', label: 'Customer code' }, { key: 'name', label: 'Customer name' }, { key: 'item', label: 'Item' }, { key: 'descrip', label: 'Item description' }]} onChange={load} />
       <div className="toolbar"><button onClick={() => load()}>Find</button>
-        <a href={csvUrl('kind=order-items')} target="_blank">CSV</a></div>
+        <button onClick={() => downloadCsv('order-items.csv', rows, listColumns)}>CSV</button><button onClick={() => printTarget('list')}>Print</button></div>
     </div>
     <div className="master-detail">
       <div className="list-pane">
-        <DataTable rows={rows} columns={[
-          { key: 'refno', title: 'Order', width: '110px' }, { key: 'refdate', title: 'Date', width: '110px' },
-          { key: 'cust', title: 'Customer', width: '90px' }, { key: 'cname', title: 'Name', width: '220px' },
-          { key: 'item', title: 'Item', width: '110px' }, { key: 'descrip', title: 'Description', width: '220px' },
-          { key: 'ordqty', title: 'Order', align: 'right', width: '70px', format: 'int' },
-          { key: 'shpqty', title: 'Shp', align: 'right', width: '70px', format: 'int' },
-          { key: 'boqty', title: 'BO', align: 'right', width: '60px', format: 'int' },
-          { key: 'price', title: 'Price', align: 'right', width: '80px' }]}
-          onRowClick={r => setNo(r.refno)} />
+        <DataTable rows={rows} columns={listColumns} onRowClick={r => setNo(r.refno)} />
       </div>
       {no && <div className="detail-pane">
         <div className="detail-title"><h3>Reference order {no}</h3>
-          <button onClick={() => setNo(null)}>Close</button></div>
+          <span><button onClick={() => printTarget('detail')}>Print</button>
+          <button onClick={() => setNo(null)}>Close</button></span></div>
         <OrderDetail no={no} />
       </div>}
     </div>
@@ -378,28 +383,29 @@ function BackOrders() {
   const [no, setNo] = useState<string | null>(null)
   const load = (f: Row = {}) => api('/back-orders?' + new URLSearchParams(f)).then(setRows)
   useEffect(() => { load() }, [])
+  const listColumns: Column[] = [
+    { key: 'refno', title: 'Order', width: '110px' }, { key: 'refdate', title: 'Date', width: '110px' },
+    { key: 'status', title: 'St', width: '50px' }, { key: 'item', title: 'Item', width: '110px' },
+    { key: 'descrip', title: 'Description', width: '220px' },
+    { key: 'ordqty', title: 'Order', align: 'right', width: '70px', format: 'int' },
+    { key: 'boqty', title: 'BO', align: 'right', width: '60px', format: 'int' },
+    { key: 'stock', title: 'Stock', align: 'right', width: '70px', format: 'int' },
+    { key: 'eta', title: 'ETA', width: '90px' }, { key: 'cordno', title: 'Cust order no', width: '130px' }]
   return <div className="page-full">
     <h2>Back orders</h2>
     <div className="search-row">
       <Filters fields={[{ key: 'customer', label: 'Customer code' }, { key: 'name', label: 'Customer name' }, { key: 'item', label: 'Item' }, { key: 'descrip', label: 'Item description' }]} onChange={load} />
       <div className="toolbar"><button onClick={() => load()}>Find</button>
-        <a href={csvUrl('kind=back-orders')} target="_blank">CSV</a></div>
+        <button onClick={() => downloadCsv('back-orders.csv', rows, listColumns)}>CSV</button><button onClick={() => printTarget('list')}>Print</button></div>
     </div>
     <div className="master-detail">
       <div className="list-pane">
-        <DataTable rows={rows} columns={[
-          { key: 'refno', title: 'Order', width: '110px' }, { key: 'refdate', title: 'Date', width: '110px' },
-          { key: 'status', title: 'St', width: '50px' }, { key: 'item', title: 'Item', width: '110px' },
-          { key: 'descrip', title: 'Description', width: '220px' },
-          { key: 'ordqty', title: 'Order', align: 'right', width: '70px', format: 'int' },
-          { key: 'boqty', title: 'BO', align: 'right', width: '60px', format: 'int' },
-          { key: 'stock', title: 'Stock', align: 'right', width: '70px', format: 'int' },
-          { key: 'eta', title: 'ETA', width: '90px' }, { key: 'cordno', title: 'Cust order no', width: '130px' }]}
-          onRowClick={r => setNo(r.refno)} />
+        <DataTable rows={rows} columns={listColumns} onRowClick={r => setNo(r.refno)} />
       </div>
       {no && <div className="detail-pane">
         <div className="detail-title"><h3>Reference order {no}</h3>
-          <button onClick={() => setNo(null)}>Close</button></div>
+          <span><button onClick={() => printTarget('detail')}>Print</button>
+          <button onClick={() => setNo(null)}>Close</button></span></div>
         <OrderDetail no={no} />
       </div>}
     </div>
@@ -415,7 +421,8 @@ function SimpleList({ title, endpoint, kind, columns, fields }: {
   return <div><h2>{title}</h2>
     <div className="search-row">
       <Filters fields={fields} onChange={load} />
-      <div className="toolbar"><button onClick={() => load()}>Find</button><a href={csvUrl('kind=' + kind)} target="_blank">CSV</a></div>
+      <div className="toolbar"><button onClick={() => load()}>Find</button>
+        <button onClick={() => downloadCsv(`${kind}.csv`, rows, columns)}>CSV</button><button onClick={() => printTarget('list')}>Print</button></div>
     </div>
     <DataTable rows={rows} columns={columns} />
   </div>
@@ -451,7 +458,8 @@ function Analysis() {
   return <div className="page-full"><h2>Order analysis</h2>
     <div className="search-row">
       <Filters fields={[{ key: 'code', label: 'Customer code' }, { key: 'name', label: 'Customer name' }]} onChange={setFilter} />
-      <div className="toolbar"><button onClick={() => setFilter({ ...filter })}>Find</button></div>
+      <div className="toolbar"><button onClick={() => setFilter({ ...filter })}>Find</button>
+        <button onClick={() => downloadCsv('order-analysis.csv', visibleCustomerRows, customerColumns)}>CSV</button><button onClick={() => printTarget('list')}>Print</button></div>
     </div>
     <div className="summary-bar">
       <span>Customers: <b>{customerRows.length}</b> (showing <b>{visibleCustomerRows.length}</b>)</span>
@@ -517,10 +525,24 @@ function OrderItemSummary() {
   const visibleItems = items.filter(r =>
     (!itemFilter.code || String(r.key).toLowerCase().startsWith(String(itemFilter.code).toLowerCase())) &&
     (!itemFilter.descrip || String(r.name).toLowerCase().includes(String(itemFilter.descrip).toLowerCase())))
+  const customerColumns: Column[] = [
+    { key: 'key', title: 'Customer code', width: '130px' },
+    { key: 'name', title: 'Name', width: '320px' },
+    { key: 'ytd_ord', title: 'YTD Ord', width: '140px', align: 'right' }]
+  const itemColumns: Column[] = [
+    { key: 'catpage', title: 'Cat page', width: '80px' },
+    { key: 'key', title: 'Item', width: '100px' }, { key: 'name', title: 'Description', width: '240px' },
+    { key: 'last_mtd_ord', title: 'Ord', width: '90px', align: 'right', format: 'int', group: 'Last year MTD' },
+    { key: 'last_mtd_shp', title: 'Shp', width: '90px', align: 'right', format: 'int', group: 'Last year MTD' },
+    { key: 'last_eoy_ord', title: 'Ord', width: '90px', align: 'right', format: 'int', group: 'Last year EOY' },
+    { key: 'last_eoy_shp', title: 'Shp', width: '90px', align: 'right', format: 'int', group: 'Last year EOY' },
+    { key: 'cur_mtd_ord', title: 'Ord', width: '90px', align: 'right', format: 'int', group: 'Current MTD' },
+    { key: 'cur_mtd_shp', title: 'Shp', width: '90px', align: 'right', format: 'int', group: 'Current MTD' }]
   return <div className="page-full"><h2>Item analysis</h2>
     <div className="search-row">
       <Filters fields={[{ key: 'code', label: 'Customer code' }, { key: 'name', label: 'Customer name' }]} onChange={load} />
-      <div className="toolbar"><button onClick={() => load()}>Find</button></div>
+      <div className="toolbar"><button onClick={() => load()}>Find</button>
+        <button onClick={() => downloadCsv('item-analysis-customers.csv', visibleRows, customerColumns)}>CSV</button><button onClick={() => printTarget('list')}>Print</button></div>
     </div>
     <div className="summary-bar">
       <span>Customers: <b>{rows.length}</b> (showing <b>{visibleRows.length}</b>)</span>
@@ -536,15 +558,16 @@ function OrderItemSummary() {
     </div>
     <div className="master-detail">
       <div className="list-pane">
-        <DataTable rows={visibleRows} columns={[
-          { key: 'key', title: 'Customer code', width: '130px' },
-          { key: 'name', title: 'Name', width: '320px' },
-          { key: 'ytd_ord', title: 'YTD Ord', width: '140px', align: 'right' }]}
-          onRowClick={open} empty="No customers." />
+        <DataTable rows={visibleRows} columns={customerColumns} onRowClick={open} empty="No customers." />
       </div>
       {sel && <div className="detail-pane wide fill-detail">
         <div className="detail-title"><h3>{sel.key} {sel.name}</h3>
-          <button onClick={() => setSel(null)}>Close</button></div>
+          <span>
+            <button onClick={() => downloadCsv(`item-analysis-${sel.key}.csv`, visibleItems,
+              itemColumns.map(c => ({ key: c.key, title: c.group ? `${c.group} ${c.title}` : c.title })))}>CSV</button>
+            <button onClick={() => printTarget('detail')}>Print</button>
+            <button onClick={() => setSel(null)}>Close</button>
+          </span></div>
         <div className="toolbar detail-filter-toolbar">
           <label className="field"><span>Item code</span><input value={itemFilter.code}
             onChange={e => setItemFilter({ ...itemFilter, code: e.target.value })} /></label>
@@ -552,16 +575,7 @@ function OrderItemSummary() {
             onChange={e => setItemFilter({ ...itemFilter, descrip: e.target.value })} /></label>
           <span>{visibleItems.length} items</span>
         </div>
-        <DataTable rows={visibleItems} columns={[
-          { key: 'catpage', title: 'Cat page', width: '80px' },
-          { key: 'key', title: 'Item', width: '100px' }, { key: 'name', title: 'Description', width: '240px' },
-          { key: 'last_mtd_ord', title: 'Ord', width: '90px', align: 'right', format: 'int', group: 'Last year MTD' },
-          { key: 'last_mtd_shp', title: 'Shp', width: '90px', align: 'right', format: 'int', group: 'Last year MTD' },
-          { key: 'last_eoy_ord', title: 'Ord', width: '90px', align: 'right', format: 'int', group: 'Last year EOY' },
-          { key: 'last_eoy_shp', title: 'Shp', width: '90px', align: 'right', format: 'int', group: 'Last year EOY' },
-          { key: 'cur_mtd_ord', title: 'Ord', width: '90px', align: 'right', format: 'int', group: 'Current MTD' },
-          { key: 'cur_mtd_shp', title: 'Shp', width: '90px', align: 'right', format: 'int', group: 'Current MTD' }]}
-          empty="No items for this customer." />
+        <DataTable rows={visibleItems} columns={itemColumns} empty="No items for this customer." />
       </div>}
     </div>
     {msg && <div className="msg">{msg}</div>}
@@ -591,10 +605,24 @@ function Aging() {
     api('/ar/aging?customer=' + encodeURIComponent(r.cust))
       .then(res => { setReport(res); setMsg('') }).catch(e => setMsg(String(e)))
   }
+  const customerColumns: Column[] = [
+    { key: 'cust', title: 'Customer code', width: '120px' },
+    { key: 'name', title: 'Name', width: '320px' },
+    { key: 'balance', title: 'A/R balance', width: '140px', align: 'right' }]
+  const agingColumns: Column[] = [
+    { key: 'inv1', title: 'Invoice', width: '110px' }, { key: 'invdate', title: 'Inv date', width: '110px' },
+    { key: 'duedate', title: 'Due date', width: '110px' },
+    { key: 'current', title: 'Current', align: 'right', width: '100px' },
+    { key: 'days1_30', title: '1-30', align: 'right', width: '100px' },
+    { key: 'days31_60', title: '31-60', align: 'right', width: '100px' },
+    { key: 'days61', title: '61+', align: 'right', width: '100px' },
+    { key: 'payment', title: 'Payment', align: 'right', width: '100px' },
+    { key: 'remark', title: 'Remark' }]
   return <div className="page-full"><h2>A/R aging</h2>
     <div className="search-row">
       <Filters fields={[{ key: 'code', label: 'Customer code' }, { key: 'name', label: 'Customer name' }]} onChange={load} />
-      <div className="toolbar"><button onClick={() => load()}>Find</button></div>
+      <div className="toolbar"><button onClick={() => load()}>Find</button>
+        <button onClick={() => downloadCsv('ar-aging-customers.csv', visibleRows, customerColumns)}>CSV</button><button onClick={() => printTarget('list')}>Print</button></div>
     </div>
     <div className="summary-bar">
       <span>Customers: <b>{rows.length}</b> (showing <b>{visibleRows.length}</b>)</span>
@@ -610,25 +638,17 @@ function Aging() {
     </div>
     <div className="master-detail">
       <div className="list-pane">
-        <DataTable rows={visibleRows} columns={[
-          { key: 'cust', title: 'Customer code', width: '120px' },
-          { key: 'name', title: 'Name', width: '320px' },
-          { key: 'balance', title: 'A/R balance', width: '140px', align: 'right' }]}
-          onRowClick={open} />
+        <DataTable rows={visibleRows} columns={customerColumns} onRowClick={open} />
       </div>
       {sel && <div className="detail-pane wide">
         <div className="detail-title"><h3>{sel.cust} {sel.name}</h3>
-          <button onClick={() => { setSel(null); setReport(null) }}>Close</button></div>
+          <span>
+            <button onClick={() => downloadCsv(`ar-aging-${sel.cust}.csv`, report?.lines || [], agingColumns)}>CSV</button>
+            <button onClick={() => printTarget('detail')}>Print</button>
+            <button onClick={() => { setSel(null); setReport(null) }}>Close</button>
+          </span></div>
         {report ? <>
-          <DataTable rows={report.lines || []} columns={[
-            { key: 'inv1', title: 'Invoice', width: '110px' }, { key: 'invdate', title: 'Inv date', width: '110px' },
-            { key: 'duedate', title: 'Due date', width: '110px' },
-            { key: 'current', title: 'Current', align: 'right', width: '100px' },
-            { key: 'days1_30', title: '1-30', align: 'right', width: '100px' },
-            { key: 'days31_60', title: '31-60', align: 'right', width: '100px' },
-            { key: 'days61', title: '61+', align: 'right', width: '100px' },
-            { key: 'payment', title: 'Payment', align: 'right', width: '100px' },
-            { key: 'remark', title: 'Remark' }]} />
+          <DataTable rows={report.lines || []} columns={agingColumns} />
           <div className="totals">
             <div>Balance forward: <b>{money(report.balance_forward)}</b></div>
             <div>Current: <b>{money(report.current)}</b></div>
@@ -685,11 +705,22 @@ function History() {
     if (sel) loadHistory(sel.cust, d)
   }
   const visibleHistory = history.filter(h => kind === 'both' || h.kind === kind)
+  const customerColumns: Column[] = [
+    { key: 'cust', title: 'Customer code', width: '120px' },
+    { key: 'name', title: 'Name', width: '320px' },
+    { key: 'balance', title: 'A/R balance', width: '140px', align: 'right' }]
+  const historyColumns: Column[] = [
+    { key: 'trndate', title: 'Date', width: '110px' }, { key: 'invnos', title: 'Invoice', width: '140px' },
+    { key: 'duedate', title: 'Due date', width: '110px' },
+    { key: 'amt1', title: 'Invoice amt', align: 'right', width: '110px' },
+    { key: 'amt2', title: 'Payment', align: 'right', width: '110px' },
+    { key: 'remark', title: 'Remark' }]
   return <div className="page-full"><h2>A/R history</h2>
     <div className="search-row">
       <Filters fields={[{ key: 'code', label: 'Customer code' }, { key: 'name', label: 'Customer name' }]}
         onChange={onSearch} />
-      <div className="toolbar"><button onClick={() => { if (sel) loadHistory(sel.cust, from); else load() }}>Find</button></div>
+      <div className="toolbar"><button onClick={() => { if (sel) loadHistory(sel.cust, from); else load() }}>Find</button>
+        <button onClick={() => downloadCsv('ar-history-customers.csv', visibleRows, customerColumns)}>CSV</button><button onClick={() => printTarget('list')}>Print</button></div>
     </div>
     <div className="summary-bar">
       <span>Customers: <b>{rows.length}</b> (showing <b>{visibleRows.length}</b>)</span>
@@ -705,15 +736,15 @@ function History() {
     </div>
     <div className="master-detail">
       <div className="list-pane">
-        <DataTable rows={visibleRows} columns={[
-          { key: 'cust', title: 'Customer code', width: '120px' },
-          { key: 'name', title: 'Name', width: '320px' },
-          { key: 'balance', title: 'A/R balance', width: '140px', align: 'right' }]}
-          onRowClick={open} />
+        <DataTable rows={visibleRows} columns={customerColumns} onRowClick={open} />
       </div>
       {sel && <div className="detail-pane wide fill-detail">
         <div className="detail-title"><h3>{sel.cust} {sel.name}</h3>
-          <button onClick={() => setSel(null)}>Close</button></div>
+          <span>
+            <button onClick={() => downloadCsv(`ar-history-${sel.cust}.csv`, visibleHistory, historyColumns)}>CSV</button>
+            <button onClick={() => printTarget('detail')}>Print</button>
+            <button onClick={() => setSel(null)}>Close</button>
+          </span></div>
         <div className="toolbar history-toolbar">
           <label className="field"><span>From date</span><input type="date" value={from}
             onChange={e => changeFrom(e.target.value)} /></label>
@@ -726,12 +757,7 @@ function History() {
           </label>
           <span>{visibleHistory.length} records</span>
         </div>
-        <DataTable rows={visibleHistory} columns={[
-          { key: 'trndate', title: 'Date', width: '110px' }, { key: 'invnos', title: 'Invoice', width: '140px' },
-          { key: 'duedate', title: 'Due date', width: '110px' },
-          { key: 'amt1', title: 'Invoice amt', align: 'right', width: '110px' },
-          { key: 'amt2', title: 'Payment', align: 'right', width: '110px' },
-          { key: 'remark', title: 'Remark' }]} />
+        <DataTable rows={visibleHistory} columns={historyColumns} />
       </div>}
     </div>
     {msg && <div className="msg">{msg}</div>}

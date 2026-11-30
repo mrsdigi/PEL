@@ -153,7 +153,13 @@ pub async fn download_and_install(info: &UpdateInfo) -> Result<()> {
             "ping -n 2 127.0.0.1 >nul & move /Y \"{}\" \"{}.old\" & move /Y \"{}\" \"{}\" & start \"\" \"{}\"",
             current_s, current_s, new_s, current_s, current_s
         );
-        std::process::Command::new("cmd").args(["/C", &script]).spawn()?;
+        use std::os::windows::process::CommandExt;
+        let mut cmd = std::process::Command::new("cmd");
+        cmd.arg("/C");
+        // raw_arg keeps the inner quotes intact for cmd.exe; normal arg
+        // escaping would turn them into literal \" and break the paths.
+        cmd.raw_arg(&script);
+        cmd.spawn()?;
     }
     #[cfg(not(target_os = "windows"))]
     {

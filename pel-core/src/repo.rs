@@ -307,6 +307,26 @@ pub fn get_order_lines(conn: &Connection, refno: &str) -> Result<Vec<RefOrderLin
     Ok(rows)
 }
 
+/// Order detail is read from ordhdr2/orditm2 — the fuller order set used by
+/// the list and back-order screens (the editable ordhdr/orditm copy omits
+/// older orders).
+pub fn get_order_any(conn: &Connection, refno: &str) -> Result<Option<RefOrderHeader>> {
+    conn.query_row("SELECT * FROM ordhdr2 WHERE REFNO=?1", params![refno], map_header)
+        .optional()
+        .map_err(Into::into)
+}
+
+/// Matching line query for get_order_any().
+pub fn get_order_lines_any(conn: &Connection, refno: &str) -> Result<Vec<RefOrderLine>> {
+    let mut stmt = conn.prepare(
+        "SELECT o.*, i.DESCRIP AS DESCRIP FROM orditm2 o \
+         LEFT JOIN item i ON o.ITEM=i.ITEM WHERE o.REFNO=?1 ORDER BY o.rowid",
+    )?;
+    let rows = stmt.query_map(params![refno], map_line)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
 /// fmRefOrderList.cpp: list headers from ordhdr2.
 pub fn list_orders(conn: &Connection, f: &ListFilter) -> Result<Vec<OrderListRow>> {
     let mut sql = String::from(
@@ -594,16 +614,23 @@ pub fn analysis_customers(conn: &Connection) -> Result<Vec<AnalysisRow>> {
         "SELECT value FROM zregistry WHERE key='system.db.' AND name='date'",
         [], |r| r.get(0),
     ).optional()?;
+    // YTD counts only orders dated in the database's current year.
+    let current_year = date_raw.as_ref()
+        .and_then(|v| v.parse::<i64>().ok())
+        .and_then(|n| chrono::NaiveDate::from_ymd_opt(1899, 12, 30)
+            .and_then(|e| e.checked_add_signed(chrono::Duration::days(n))))
+        .map(|d| d.year().to_string())
+        .unwrap_or_else(|| chrono::Utc::now().year().to_string());
     let mut stmt = conn.prepare(
         "SELECT c.CUST AS cust, c.NAME AS name, h.PRODLINE AS prodline, \
          sum(o.ORDQTY*o.PRICE*((100-o.DISC1)/100.0)*((100-o.DISC2)/100.0)) AS tord, \
          sum(o.SHPQTY*o.PRICE*((100-o.DISC1)/100.0)*((100-o.DISC2)/100.0)) AS tshp \
          FROM cust c \
-         LEFT JOIN ordhdr h ON h.CUST=c.CUST \
-         LEFT JOIN orditm o ON o.REFNO=h.REFNO \
+         LEFT JOIN ordhdr2 h ON h.CUST=c.CUST AND substr(h.REFDATE,1,4)=?1 \
+         LEFT JOIN orditm2 o ON o.REFNO=h.REFNO \
          GROUP BY c.CUST ORDER BY c.CUST",
     )?;
-    let rows = stmt.query_map([], |r| Ok(AnalysisRow {
+    let rows = stmt.query_map(params![current_year], |r| Ok(AnalysisRow {
         key: gv(r, "cust")?, name: gv(r, "name")?, prodline: gv(r, "prodline")?,
         ytd_ord: round2(gv(r, "tord")?), ytd_shp: round2(gv(r, "tshp")?),
         ..Default::default()

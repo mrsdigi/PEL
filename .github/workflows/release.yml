@@ -16,13 +16,13 @@ jobs:
         include:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            asset: pel-server-windows-x86_64.exe
+            asset: pel-windows-x86_64.exe
           - os: macos-latest
             target: aarch64-apple-darwin
-            asset: pel-server-macos-aarch64
+            asset: pel-macos-aarch64
           - os: macos-latest
             target: x86_64-apple-darwin
-            asset: pel-server-macos-x86_64
+            asset: pel-macos-x86_64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -77,6 +77,6 @@ jobs:
       - uses: softprops/action-gh-release@v3
         with:
           files: |
-            artifacts/*/pel-server-*
+            artifacts/*/pel-*
             checksums.txt
           generate_release_notes: true

@@ -15,6 +15,8 @@ pub struct RegistryMeta {
     pub ref_prefix: String,
     pub version: String,
     pub data_type: String,
+    /// False when ordhdr2 has no orders from the year before the DB date.
+    pub has_last_year_orders: bool,
 }
 
 impl Default for RegistryMeta {
@@ -26,6 +28,7 @@ impl Default for RegistryMeta {
             ref_prefix: String::new(),
             version: String::new(),
             data_type: String::new(),
+            has_last_year_orders: true,
         }
     }
 }

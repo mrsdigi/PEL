@@ -103,6 +103,27 @@ function FormSection({ title, children }: { title: string; children: React.React
   </div>
 }
 
+/** Two mutually exclusive checkboxes; unchecking the last one checks the other. */
+function ActiveToggles({ activeChecked, inactiveChecked, activeLabel, inactiveLabel,
+  activeCount, inactiveCount, onChange }: {
+  activeChecked: boolean; inactiveChecked: boolean; activeLabel: string; inactiveLabel: string;
+  activeCount: number; inactiveCount: number;
+  onChange: (v: { active: boolean; inactive: boolean }) => void
+}) {
+  return <>
+    <label className="check"><input type="checkbox" checked={activeChecked}
+      onChange={e => {
+        const a = e.target.checked
+        onChange({ active: a, inactive: a || inactiveChecked ? inactiveChecked : true })
+      }} /> {activeLabel}: <b>{activeCount}</b></label>
+    <label className="check"><input type="checkbox" checked={inactiveChecked}
+      onChange={e => {
+        const b = e.target.checked
+        onChange({ active: activeChecked || b ? activeChecked : true, inactive: b })
+      }} /> {inactiveLabel}: <b>{inactiveCount}</b></label>
+  </>
+}
+
 function sixMonthsAgo(): string {
   const d = new Date()
   d.setDate(1)
@@ -314,11 +335,19 @@ function OrderDetail({ no }: { no: string }) {
   </>
 }
 
-function Orders({ readOnly }: { readOnly: boolean }) {
+function Orders({ year }: { year: number | null }) {
   const [rows, setRows] = useState<Row[]>([])
   const [no, setNo] = useState<string | null>(null)
-  const load = (f: Row = {}) => api('/orders?' + new URLSearchParams(f)).then(setRows)
-  useEffect(() => { load() }, [])
+  const [currentYear, setCurrentYear] = useState(true)
+  const load = (f: Row = {}) => {
+    const q: Row = { ...f }
+    if (currentYear && year) {
+      q.from = `${year}-01-01`
+      q.to = `${year}-12-31`
+    }
+    return api('/orders?' + new URLSearchParams(q)).then(setRows)
+  }
+  useEffect(() => { load() }, [currentYear, year])
   const listColumns: Column[] = [
     { key: 'refno', title: 'Order No', width: '110px' }, { key: 'refdate', title: 'Date', width: '110px' },
     { key: 'cust', title: 'Customer', width: '100px' }, { key: 'cname', title: 'Name', width: '280px' },
@@ -327,7 +356,10 @@ function Orders({ readOnly }: { readOnly: boolean }) {
     <h2>Orders</h2>
     <div className="search-row">
       <Filters fields={[{ key: 'code', label: 'Order no' }, { key: 'customer', label: 'Customer' }, { key: 'name', label: 'Name' }, { key: 'cordno', label: 'Cust order no' }]} onChange={load} />
-      <div className="toolbar"><button onClick={() => load()}>Find</button>
+      <div className="toolbar">
+        <label className="check"><input type="checkbox" checked={currentYear}
+          onChange={e => setCurrentYear(e.target.checked)} /> Current year</label>
+        <button onClick={() => load()}>Find</button>
         <button onClick={() => downloadCsv('orders.csv', rows, listColumns)}>CSV</button><button onClick={() => printTarget('list')}>Print</button></div>
     </div>
     <div className="master-detail">
@@ -465,13 +497,12 @@ function Analysis() {
       <span>Customers: <b>{customerRows.length}</b> (showing <b>{visibleCustomerRows.length}</b>)</span>
       <span>Last year active: <b>{customerRows.filter(r => (Number(r.last_year) || 0) > 0).length}</b></span>
       <span>Current year active: <b>{customerRows.filter(r => (Number(r.ytd_ord) || 0) > 0).length}</b></span>
-      <label className="check">Show:
-        <select value={mode} onChange={e => setMode(e.target.value as 'all' | 'active' | 'inactive')}>
-          <option value="all">Both (all)</option>
-          <option value="active">Active only</option>
-          <option value="inactive">Not active only</option>
-        </select>
-      </label>
+      <ActiveToggles
+        activeChecked={mode !== 'inactive'} inactiveChecked={mode !== 'active'}
+        activeLabel="Active" inactiveLabel="Not active"
+        activeCount={customerRows.filter(r => (Number(r.last_year) || 0) > 0 || (Number(r.ytd_ord) || 0) > 0).length}
+        inactiveCount={customerRows.filter(r => (Number(r.last_year) || 0) === 0 && (Number(r.ytd_ord) || 0) === 0).length}
+        onChange={v => setMode(v.active && v.inactive ? 'all' : v.active ? 'active' : 'inactive')} />
     </div>
     <div className="list-pane with-footer">
       <DataTable rows={visibleCustomerRows} columns={customerColumns} />
@@ -548,13 +579,12 @@ function OrderItemSummary() {
       <span>Customers: <b>{rows.length}</b> (showing <b>{visibleRows.length}</b>)</span>
       <span>Last year active: <b>{rows.filter(r => (Number(r.last_year) || 0) > 0).length}</b></span>
       <span>Current year active: <b>{rows.filter(r => (Number(r.ytd_ord) || 0) > 0).length}</b></span>
-      <label className="check">Show:
-        <select value={mode} onChange={e => changeMode(e.target.value as 'all' | 'active' | 'inactive')}>
-          <option value="all">Both (all)</option>
-          <option value="active">Active only</option>
-          <option value="inactive">Not active only</option>
-        </select>
-      </label>
+      <ActiveToggles
+        activeChecked={mode !== 'inactive'} inactiveChecked={mode !== 'active'}
+        activeLabel="Active" inactiveLabel="Not active"
+        activeCount={rows.filter(r => (Number(r.last_year) || 0) > 0 || (Number(r.ytd_ord) || 0) > 0).length}
+        inactiveCount={rows.filter(r => (Number(r.last_year) || 0) === 0 && (Number(r.ytd_ord) || 0) === 0).length}
+        onChange={v => changeMode(v.active && v.inactive ? 'all' : v.active ? 'active' : 'inactive')} />
     </div>
     <div className="master-detail">
       <div className="list-pane">
@@ -626,15 +656,11 @@ function Aging() {
     </div>
     <div className="summary-bar">
       <span>Customers: <b>{rows.length}</b> (showing <b>{visibleRows.length}</b>)</span>
-      <span>With A/R: <b>{withAr.length}</b></span>
-      <span>No A/R: <b>{rows.length - withAr.length}</b></span>
-      <label className="check">Show:
-        <select value={mode} onChange={e => setMode(e.target.value as 'all' | 'with' | 'without')}>
-          <option value="with">Customers with A/R</option>
-          <option value="without">No A/R</option>
-          <option value="all">All</option>
-        </select>
-      </label>
+      <ActiveToggles
+        activeChecked={mode !== 'without'} inactiveChecked={mode !== 'with'}
+        activeLabel="With A/R" inactiveLabel="No A/R"
+        activeCount={withAr.length} inactiveCount={rows.length - withAr.length}
+        onChange={v => setMode(v.active && v.inactive ? 'all' : v.active ? 'with' : 'without')} />
     </div>
     <div className="master-detail">
       <div className="list-pane">
@@ -724,15 +750,11 @@ function History() {
     </div>
     <div className="summary-bar">
       <span>Customers: <b>{rows.length}</b> (showing <b>{visibleRows.length}</b>)</span>
-      <span>With A/R: <b>{withAr.length}</b></span>
-      <span>No A/R: <b>{rows.length - withAr.length}</b></span>
-      <label className="check">Show:
-        <select value={mode} onChange={e => setMode(e.target.value as 'all' | 'with' | 'without')}>
-          <option value="with">Customers with A/R</option>
-          <option value="without">No A/R</option>
-          <option value="all">All</option>
-        </select>
-      </label>
+      <ActiveToggles
+        activeChecked={mode !== 'without'} inactiveChecked={mode !== 'with'}
+        activeLabel="With A/R" inactiveLabel="No A/R"
+        activeCount={withAr.length} inactiveCount={rows.length - withAr.length}
+        onChange={v => setMode(v.active && v.inactive ? 'all' : v.active ? 'with' : 'without')} />
     </div>
     <div className="master-detail">
       <div className="list-pane">
@@ -748,14 +770,12 @@ function History() {
         <div className="toolbar history-toolbar">
           <label className="field"><span>From date</span><input type="date" value={from}
             onChange={e => changeFrom(e.target.value)} /></label>
-          <label className="check">Show:
-            <select value={kind} onChange={e => setKind(e.target.value as 'both' | 'invoice' | 'payment')}>
-              <option value="both">Both</option>
-              <option value="invoice">Invoices only</option>
-              <option value="payment">Payments only</option>
-            </select>
-          </label>
-          <span>{visibleHistory.length} records</span>
+          <ActiveToggles
+            activeChecked={kind !== 'payment'} inactiveChecked={kind !== 'invoice'}
+            activeLabel="Invoices" inactiveLabel="Payments"
+            activeCount={history.filter(h => h.kind === 'invoice').length}
+            inactiveCount={history.filter(h => h.kind === 'payment').length}
+            onChange={v => setKind(v.active && v.inactive ? 'both' : v.active ? 'invoice' : 'payment')} />
         </div>
         <DataTable rows={visibleHistory} columns={historyColumns} />
       </div>}
@@ -937,6 +957,8 @@ export default function App() {
       <span className="dbinfo">{status?.open ? `Database: ${status.database.path} — data as of ${status.database?.meta?.db_date || ''}` : 'No database opened'}</span>
       {status?.update && <span className="update-banner">Update {status.update.version} available
         <button onClick={installUpdate}>Install</button></span>}
+      {status?.database?.meta?.has_last_year_orders === false &&
+        <span className="notice-banner">No last-year orders found - this database may be an older version</span>}
       <button onClick={() => setDialog(true)}>Open database…</button>
       <button onClick={checkUpdates} disabled={checking}>{checking ? 'Checking…' : 'Check updates'}</button>
       <button onClick={close}>Close</button>
@@ -950,7 +972,7 @@ export default function App() {
       {msg && <div className="msg">{msg}</div>}
       {page === 'customers' && <Customers />}
       {page === 'items' && <Items />}
-      {page === 'orders' && <Orders readOnly={false} />}
+      {page === 'orders' && <Orders year={status?.database?.meta?.db_date ? Number(status.database.meta.db_date.slice(0, 4)) : null} />}
       {page === 'order-items' && <OrderItems />}
       {page === 'back-orders' && <BackOrders />}
       {page === 'analysis' && <Analysis />}

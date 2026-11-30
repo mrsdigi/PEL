@@ -52,7 +52,7 @@ pub fn asset_name() -> String {
         std::env::consts::ARCH
     };
     let ext = if cfg!(target_os = "windows") { ".exe" } else { "" };
-    format!("pel-server-{}-{}{}", os, arch, ext)
+    format!("pel-{}-{}{}", os, arch, ext)
 }
 
 /// Check GitHub for a newer release. Returns `None` when already up to date.

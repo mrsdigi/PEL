@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use chrono::{Duration, NaiveDate};
+use chrono::{Datelike, Duration, NaiveDate};
 use rusqlite::{params, Connection, OpenFlags};
 
 use crate::error::{PelError, Result};
@@ -113,6 +113,25 @@ impl Database {
             Some(date_raw.clone())
         };
 
+        // A database that has no prior-year orders is likely an older export
+        // that was generated before the history tables were included.
+        let has_last_year_orders = db_date.as_ref()
+            .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
+            .map(|d| {
+                let year = d.year();
+                let from = format!("{:04}-01-01", year - 1);
+                let to = format!("{:04}-01-01", year);
+                match self.conn.query_row(
+                    "SELECT 1 FROM ordhdr2 WHERE REFDATE>=?1 AND REFDATE<?2 LIMIT 1",
+                    params![from, to], |_| Ok(1),
+                ).optional() {
+                    Ok(Some(_)) => true,
+                    Ok(None) => false,
+                    Err(_) => true, // don't warn on a query problem
+                }
+            })
+            .unwrap_or(true);
+
         Ok(RegistryMeta {
             db_date_raw: date_raw,
             db_date,
@@ -120,6 +139,7 @@ impl Database {
             ref_prefix,
             version,
             data_type,
+            has_last_year_orders,
         })
     }
 

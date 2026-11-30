@@ -215,21 +215,52 @@ async fn main() -> anyhow::Result<()> {
 
     let port = std::env::var("PEL_PORT").ok().and_then(|s| s.parse::<u16>().ok()).unwrap_or(7878);
     let url = format!("http://127.0.0.1:{}", port);
-    println!("PEL server listening on {}", url);
+    println!();
+    println!("================================================================");
+    println!("  PEL Offline Browser - version {}", env!("CARGO_PKG_VERSION"));
+    println!("================================================================");
+    println!();
+    println!("  Open this address in your web browser:");
+    println!();
+    println!("      {}", url);
+    println!();
+    println!("  If the browser does not open by itself, copy the address above");
+    println!("  and paste it into Chrome, Edge, Firefox or Safari.");
+    println!();
+    println!("  First use: click 'Open database...' in the app and select your .sdb file.");
+    println!("  Keep this window open while using PEL. Press Ctrl+C to stop.");
+    println!("================================================================");
+    println!();
 
     // Open in the system browser for a local desktop-style experience.
-    if std::env::var("PEL_NO_BROWSER").unwrap_or_default() != "1" {
+    if std::env::var("PEL_NO_BROWSER").unwrap_or_default() == "1" {
+        println!("Automatic browser opening is disabled (PEL_NO_BROWSER=1).");
+    } else {
+        println!("Opening browser...");
         #[cfg(target_os = "windows")]
-        let _ = std::process::Command::new("cmd")
+        let opened = std::process::Command::new("cmd")
             .args(["/C", "start", "", &url])
-            .spawn();
+            .spawn().is_ok();
         #[cfg(target_os = "macos")]
-        let _ = std::process::Command::new("open").arg(&url).spawn();
+        let opened = std::process::Command::new("open").arg(&url).spawn().is_ok();
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-        let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+        let opened = std::process::Command::new("xdg-open").arg(&url).spawn().is_ok();
+        if !opened {
+            println!("Could not start the browser automatically - open {} yourself.", url);
+        }
     }
 
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    let listener = match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
+        Ok(listener) => listener,
+        Err(e) => {
+            eprintln!();
+            eprintln!("ERROR: could not start on port {} ({})", port, e);
+            eprintln!("Another copy of PEL may already be running, or the port is in use.");
+            eprintln!("Set PEL_PORT to another port, for example: PEL_PORT=7879");
+            return Err(e.into());
+        }
+    };
+    println!("Server ready - waiting for requests...");
     axum::serve(listener, app).await?;
     Ok(())
 }
@@ -375,8 +406,8 @@ async fn list_orders(State(s): State<Arc<AppState>>, Query(q): Query<HashMap<Str
 
 async fn get_order(State(s): State<Arc<AppState>>, Path(no): Path<String>) -> ApiResult<Json<Value>> {
     state_db(&s, |db| {
-        let header = repo::get_order(&db.conn, &no)?;
-        let lines = repo::get_order_lines(&db.conn, &no)?;
+        let header = repo::get_order_any(&db.conn, &no)?;
+        let lines = repo::get_order_lines_any(&db.conn, &no)?;
         Ok(json!({ "header": header, "lines": lines }))
     }).map(as_json)
 }

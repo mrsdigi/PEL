@@ -100,6 +100,43 @@ fn ar_aging_handles_balance_forward_and_post_dated_cheques() {
 }
 
 #[test]
+fn customer_ytd_only_counts_current_year_orders() {
+    let db = Database::in_memory().unwrap();
+    let c = &db.conn;
+    let serial = (chrono::NaiveDate::from_ymd_opt(2026, 6, 15).unwrap()
+        - chrono::NaiveDate::from_ymd_opt(1899, 12, 30).unwrap()).num_days();
+    c.execute("INSERT INTO zregistry (key,name,value) VALUES ('system.db.','date',?1)",
+        rusqlite::params![serial.to_string()]).unwrap();
+    c.execute("INSERT INTO cust (CUST,NAME) VALUES ('C1','Test')", []).unwrap();
+    c.execute("INSERT INTO item (ITEM,DESCRIP,PRICE,CATAPAGE) VALUES ('I1','Test',2.0,'P1')", []).unwrap();
+    for (refno, date) in [("R1", "2025-06-01"), ("R2", "2026-01-15")] {
+        c.execute("INSERT INTO ordhdr2 (REFNO,REFDATE,CUST) VALUES (?1,?2,'C1')",
+            rusqlite::params![refno, date]).unwrap();
+        c.execute("INSERT INTO orditm2 (REFNO,ITEM,ORDQTY,SHPQTY,PRICE,DISC1,DISC2) VALUES (?1,'I1',10,10,2.0,0,0)",
+            rusqlite::params![refno]).unwrap();
+    }
+    let rows = pel_core::repo::analysis_customers(c).unwrap();
+    let r = rows.iter().find(|x| x.key == "C1").unwrap();
+    assert_eq!(r.ytd_ord, 20.0); // only the 2026 order: 10 * 2.0
+}
+
+#[test]
+fn order_detail_falls_back_to_ord2() {
+    for path in sample_dbs() {
+        let db = Database::open_read_only(&path).unwrap();
+        for no in ["00043090", "00050134"] {
+            let header = match pel_core::repo::get_order_any(&db.conn, no).unwrap() {
+                Some(h) => h,
+                None => continue, // order not present in this database
+            };
+            let lines = pel_core::repo::get_order_lines_any(&db.conn, no).unwrap();
+            assert_eq!(header.refno, no);
+            assert!(!lines.is_empty(), "{} should have lines in ord2", no);
+        }
+    }
+}
+
+#[test]
 fn item_analysis_windows_use_order_dates() {
     let db = Database::in_memory().unwrap();
     let c = &db.conn;

@@ -603,6 +603,11 @@ pub struct AnalysisRow {
     pub last_year: f64,
     pub this_year: f64,
     pub latest: f64,
+    /// Snapshot dates used for the three legacy comparison columns.
+    pub last_label: String,
+    pub this_label: String,
+    pub eoy_label: String,
+    pub db_year: i32,
 }
 
 /// fmRefOrderAnalysis.cpp: customer analysis. Uses the same SQL aggregates as
@@ -615,12 +620,13 @@ pub fn analysis_customers(conn: &Connection) -> Result<Vec<AnalysisRow>> {
         [], |r| r.get(0),
     ).optional()?;
     // YTD counts only orders dated in the database's current year.
-    let current_year = date_raw.as_ref()
+    let db_year = date_raw.as_ref()
         .and_then(|v| v.parse::<i64>().ok())
         .and_then(|n| chrono::NaiveDate::from_ymd_opt(1899, 12, 30)
             .and_then(|e| e.checked_add_signed(chrono::Duration::days(n))))
-        .map(|d| d.year().to_string())
-        .unwrap_or_else(|| chrono::Utc::now().year().to_string());
+        .map(|d| d.year())
+        .unwrap_or_else(|| chrono::Utc::now().year());
+    let current_year = db_year.to_string();
     let mut stmt = conn.prepare(
         "SELECT c.CUST AS cust, c.NAME AS name, h.PRODLINE AS prodline, \
          sum(o.ORDQTY*o.PRICE*((100-o.DISC1)/100.0)*((100-o.DISC2)/100.0)) AS tord, \
@@ -633,6 +639,7 @@ pub fn analysis_customers(conn: &Connection) -> Result<Vec<AnalysisRow>> {
     let rows = stmt.query_map(params![current_year], |r| Ok(AnalysisRow {
         key: gv(r, "cust")?, name: gv(r, "name")?, prodline: gv(r, "prodline")?,
         ytd_ord: round2(gv(r, "tord")?), ytd_shp: round2(gv(r, "tshp")?),
+        db_year,
         ..Default::default()
     }))?;
     let mut rows: Vec<AnalysisRow> = rows.collect::<rusqlite::Result<Vec<_>>>()?;
@@ -659,6 +666,10 @@ pub fn analysis_customers(conn: &Connection) -> Result<Vec<AnalysisRow>> {
                 params![year.to_string()], |r| r.get(0),
             ).optional()?.flatten();
             for row in rows.iter_mut() {
+                row.db_year = db_year;
+                row.last_label = d1.clone().unwrap_or_default();
+                row.this_label = d2.clone().unwrap_or_default();
+                row.eoy_label = d3.clone().unwrap_or_default();
                 for (date, target) in [(&d1, 0), (&d2, 1), (&d3, 2)] {
                     if let Some(date) = date {
                         let v: Option<f64> = conn.query_row(
@@ -687,6 +698,10 @@ pub fn analysis_customers(conn: &Connection) -> Result<Vec<AnalysisRow>> {
         last_year: round2(rows.iter().map(|r| r.last_year).sum()),
         this_year: round2(rows.iter().map(|r| r.this_year).sum()),
         latest: round2(rows.iter().map(|r| r.latest).sum()),
+        last_label: rows.first().map(|r| r.last_label.clone()).unwrap_or_default(),
+        this_label: rows.first().map(|r| r.this_label.clone()).unwrap_or_default(),
+        eoy_label: rows.first().map(|r| r.eoy_label.clone()).unwrap_or_default(),
+        db_year,
     };
     rows.push(all);
     Ok(rows)

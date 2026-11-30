@@ -132,6 +132,12 @@ impl Database {
             })
             .unwrap_or(true);
 
+        // Warn when the file is more than a year behind the current date.
+        let old_database = db_date.as_ref()
+            .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
+            .map(|d| d < chrono::Utc::now().date_naive() - chrono::Duration::days(365))
+            .unwrap_or(false);
+
         Ok(RegistryMeta {
             db_date_raw: date_raw,
             db_date,
@@ -140,6 +146,7 @@ impl Database {
             version,
             data_type,
             has_last_year_orders,
+            old_database,
         })
     }
 

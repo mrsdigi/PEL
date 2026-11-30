@@ -340,8 +340,15 @@ async fn open_db(State(s): State<Arc<AppState>>, Json(body): Json<Value>) -> Api
 }
 
 async fn recent_databases(State(s): State<Arc<AppState>>) -> Json<Value> {
-    let list = s.settings.lock().unwrap().recent_databases.clone();
-    Json(json!(list))
+    let settings = s.settings.lock().unwrap();
+    let folder = PathBuf::from(&settings.last_database)
+        .parent()
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_default();
+    Json(json!({
+        "recent": settings.recent_databases,
+        "folder": folder,
+    }))
 }
 
 async fn close_db(State(s): State<Arc<AppState>>) -> Json<Value> {

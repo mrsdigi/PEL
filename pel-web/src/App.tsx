@@ -480,13 +480,14 @@ function Analysis() {
     ? { key: '** ALL **', last_year: sum('last_year'), this_year: sum('this_year'),
         ytd_ord: sum('ytd_ord'), ytd_shp: sum('ytd_shp') }
     : rows.find(r => r.key === '** ALL **')
+  const labels = customerRows[0] || {}
   const customerColumns: Column[] = [
     { key: 'key', title: 'Customer', width: '110px' }, { key: 'name', title: 'Name', width: '260px' },
     { key: 'prodline', title: 'Line', width: '60px' },
-    { key: 'last_year', title: 'Last year', width: '100px', align: 'right' },
-    { key: 'this_year', title: 'This year', width: '100px', align: 'right' },
-    { key: 'ytd_ord', title: 'YTD Ord', width: '100px', align: 'right' },
-    { key: 'ytd_shp', title: 'YTD Shp', width: '100px', align: 'right' }]
+    { key: 'last_year', title: labels.last_label || 'Last', width: '100px', align: 'right' },
+    { key: 'this_year', title: labels.this_label || 'This', width: '100px', align: 'right' },
+    { key: 'ytd_ord', title: `Ord ${labels.db_year || ''}`, width: '100px', align: 'right' },
+    { key: 'ytd_shp', title: `Shp ${labels.db_year || ''}`, width: '100px', align: 'right' }]
   return <div className="page-full"><h2>Order analysis</h2>
     <div className="search-row">
       <Filters fields={[{ key: 'code', label: 'Customer code' }, { key: 'name', label: 'Customer name' }]} onChange={setFilter} />
@@ -559,16 +560,16 @@ function OrderItemSummary() {
   const customerColumns: Column[] = [
     { key: 'key', title: 'Customer code', width: '130px' },
     { key: 'name', title: 'Name', width: '320px' },
-    { key: 'ytd_ord', title: 'YTD Ord', width: '140px', align: 'right' }]
+    { key: 'ytd_ord', title: `Ord ${rows[0]?.db_year || ''}`, width: '140px', align: 'right' }]
   const itemColumns: Column[] = [
     { key: 'catpage', title: 'Cat page', width: '80px' },
     { key: 'key', title: 'Item', width: '100px' }, { key: 'name', title: 'Description', width: '240px' },
-    { key: 'last_mtd_ord', title: 'Ord', width: '90px', align: 'right', format: 'int', group: 'Last year MTD' },
-    { key: 'last_mtd_shp', title: 'Shp', width: '90px', align: 'right', format: 'int', group: 'Last year MTD' },
-    { key: 'last_eoy_ord', title: 'Ord', width: '90px', align: 'right', format: 'int', group: 'Last year EOY' },
-    { key: 'last_eoy_shp', title: 'Shp', width: '90px', align: 'right', format: 'int', group: 'Last year EOY' },
-    { key: 'cur_mtd_ord', title: 'Ord', width: '90px', align: 'right', format: 'int', group: 'Current MTD' },
-    { key: 'cur_mtd_shp', title: 'Shp', width: '90px', align: 'right', format: 'int', group: 'Current MTD' }]
+    { key: 'last_mtd_ord', title: 'Ord', width: '90px', align: 'right', format: 'int', group: sel?.last_label || 'Last' },
+    { key: 'last_mtd_shp', title: 'Shp', width: '90px', align: 'right', format: 'int', group: sel?.last_label || 'Last' },
+    { key: 'last_eoy_ord', title: 'Ord', width: '90px', align: 'right', format: 'int', group: sel?.eoy_label || 'EOY' },
+    { key: 'last_eoy_shp', title: 'Shp', width: '90px', align: 'right', format: 'int', group: sel?.eoy_label || 'EOY' },
+    { key: 'cur_mtd_ord', title: 'Ord', width: '90px', align: 'right', format: 'int', group: String(sel?.db_year || 'Current') },
+    { key: 'cur_mtd_shp', title: 'Shp', width: '90px', align: 'right', format: 'int', group: String(sel?.db_year || 'Current') }]
   return <div className="page-full"><h2>Item analysis</h2>
     <div className="search-row">
       <Filters fields={[{ key: 'code', label: 'Customer code' }, { key: 'name', label: 'Customer name' }]} onChange={load} />
@@ -877,10 +878,16 @@ function OpenDbDialog({ onOpen, onClose }: { onOpen: (p: string) => void; onClos
   const [path, setPath] = useState('')
   const [recent, setRecent] = useState<string[]>([])
   const [msg, setMsg] = useState('')
-  const browse = (p = '') => api('/files/browse?path=' + encodeURIComponent(p))
-    .then(v => { setView(v); setPath(v.path); setMsg('') })
-    .catch(e => setMsg(String(e)))
-  useEffect(() => { browse(); api('/db/recent').then(setRecent).catch(() => {}) }, [])
+  const browse = (p = '') => api<any>('/files/browse?path=' + encodeURIComponent(p))
+    .then(v => { setView(v); setPath(v.path); setMsg(''); return true })
+    .catch(e => { setMsg(String(e)); return false })
+  useEffect(() => {
+    api<any>('/db/recent').then(async d => {
+      setRecent(d.recent || [])
+      const ok = await browse(d.folder || '')
+      if (!ok && d.folder) browse('')
+    }).catch(() => browse())
+  }, [])
   return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
     <div className="modal">
       <h3>Open database</h3>
@@ -959,20 +966,25 @@ export default function App() {
         <button onClick={installUpdate}>Install</button></span>}
       {status?.database?.meta?.has_last_year_orders === false &&
         <span className="notice-banner">No last-year orders found - this database may be an older version</span>}
+      {status?.database?.meta?.old_database &&
+        <span className="notice-banner old-db">Old database ({status.database.meta.db_date}) - reports may be incomplete</span>}
       <button onClick={() => setDialog(true)}>Open database…</button>
       <button onClick={checkUpdates} disabled={checking}>{checking ? 'Checking…' : 'Check updates'}</button>
       <button onClick={close}>Close</button>
     </header>
-    <aside>{menu.map(g => <div key={g.group} className="menu-group">
-      <div className="menu-title">{g.group}</div>
-      {g.items.map(i => <button key={i.id} className={page === i.id ? 'active' : ''}
-        onClick={() => setPage(i.id)}>{i.label}</button>)}
-    </div>)}</aside>
+    <aside>
+      {menu.map(g => <div key={g.group} className="menu-group">
+        <div className="menu-title">{g.group}</div>
+        {g.items.map(i => <button key={i.id} className={page === i.id ? 'active' : ''}
+          onClick={() => setPage(i.id)}>{i.label}</button>)}
+      </div>)}
+      <div className="menu-footer">PEL {status?.version || ''}</div>
+    </aside>
     <main>
       {msg && <div className="msg">{msg}</div>}
       {page === 'customers' && <Customers />}
       {page === 'items' && <Items />}
-      {page === 'orders' && <Orders year={status?.database?.meta?.db_date ? Number(status.database.meta.db_date.slice(0, 4)) : null} />}
+      {page === 'orders' && <Orders year={new Date().getFullYear()} />}
       {page === 'order-items' && <OrderItems />}
       {page === 'back-orders' && <BackOrders />}
       {page === 'analysis' && <Analysis />}
